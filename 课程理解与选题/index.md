@@ -8,7 +8,7 @@
 - [第二讲原始转写](2026-09-21_第二讲.md)
 - [第三讲原始转写](2026-09-28_第三讲.md)
 - [课程导论课件](../1.%20Course%20Introduction%20%26%20System%20Design%20in%20the%20Agentic%20Era.pdf)
-- [Assignment 1 正式说明](../HW1/docs/System%20Analysis%20%26%20Design%20Assignment_1.pdf)
+- [Assignment 1 正式说明](../HW1/作业要求/System%20Analysis%20%26%20Design%20Assignment_1.pdf)
 
 ## 一句话课程定位
 
