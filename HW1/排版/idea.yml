@@ -1,0 +1,13 @@
+title: 项目构想简述
+subtitle: Idea Submission · 项目定位、设计方案与实施计划
+running-title: 项目构想简述
+github-directory: HW1/Idea
+lang: zh-CN
+toc: true
+toc-depth: 3
+format:
+  typst:
+    template: ../排版/report.typ
+    keep-typ: false
+filters:
+  - ../排版/submission.lua

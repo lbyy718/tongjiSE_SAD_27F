@@ -1,0 +1,15 @@
+title: AI 工具使用记录
+subtitle: Idea 阶段 · 四名成员的工作记录与提示词摘要
+running-title: AI 工具使用记录 · Idea 阶段
+github-directory: HW1/AI使用记录
+records-only: true
+landscape: true
+compact-title: true
+lang: zh-CN
+toc: false
+format:
+  typst:
+    template: ../排版/report.typ
+    keep-typ: false
+filters:
+  - ../排版/submission.lua
