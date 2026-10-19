@@ -1,0 +1,64 @@
+@startuml
+!theme plain
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 16
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam activityBackgroundColor #F1F6F3
+skinparam activityBorderColor #4D756B
+skinparam swimlaneBorderColor #D8E2DD
+skinparam activityDiamondBackgroundColor #FFFFFF
+skinparam activityDiamondBorderColor #4D756B
+skinparam conditionStyle InsideDiamond
+|TraceSpace|
+start
+:按固定输入排队\n建立独立任务副本;
+|Agent／Harness|
+while (仍有执行步骤？) is (是)
+  :准备下一工具动作;
+  if (需要人员审批？) then (是)
+    |TraceSpace|
+    :展示工具、目标、数据\n及请求有效期;
+    |运行发起人|
+    :批准或拒绝动作;
+    |TraceSpace|
+    if (批准有效且权限满足？) then (是)
+      |Agent／Harness|
+      :执行获准动作;
+    else (否／超时)
+      :阻止该动作\n记录实际应答;
+      |Agent／Harness|
+      if (可按策略安全继续？) then (是)
+      else (否)
+        :结束执行\n保留错误与部分成果;
+        |TraceSpace|
+        :保存实际终态及来源;
+        stop
+      endif
+    endif
+  else (否)
+    :执行授权范围内动作;
+  endif
+  |TraceSpace|
+  :保存实际事件\n更新运行状态;
+  |Agent／Harness|
+endwhile (否)
+|TraceSpace|
+:独立保存输出与来源;
+if (当前候选仍符合预期版本？) then (是)
+  :原子更新当前候选;
+else (否)
+  :保留人工候选与 AI 输出\n供比较或合并;
+endif
+|用户或受托 Agent|
+:检查成果、修订\n或派生另一方案;
+:按有效授权比较并选定成果\n需确认时转交用户;
+stop
+legend bottom
+工具动作按项目策略与有效授权执行；需人员审批时转交。
+停止、撤权、断网与执行端退出时停止新动作，保存已知记录；
+未收到终态确认时显示执行状态未知。
+重跑创建新 Run；选定和发布分别校验授权及检查结果。
+endlegend
+@enduml

@@ -1,0 +1,59 @@
+@startuml
+!theme plain
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 16
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam activityBackgroundColor #F1F6F3
+skinparam activityBorderColor #4D756B
+skinparam swimlaneBorderColor #D8E2DD
+skinparam activityDiamondBackgroundColor #FFFFFF
+skinparam activityDiamondBorderColor #4D756B
+skinparam conditionStyle InsideDiamond
+|发布成员或受托 Agent|
+start
+:选择拟发布成果;
+|TraceSpace|
+:检查发布权限、策略\n与当前共享基线;
+if (需要同步？) then (是)
+  :三方比较文件、对象与引用\n展示合并预览;
+  |发布成员或受托 Agent|
+  if (冲突均已解决？) then (是／无冲突)
+    :确认并保存合并候选;
+  else (否)
+    |TraceSpace|
+    :保留双方候选\n与原共享版本;
+    stop
+  endif
+endif
+|发布成员或受托 Agent|
+:核查拟发布内容\n代码按最终快照重测;
+if (适用核查通过？) then (是)
+else (否)
+  :修订候选\n返回检查;
+  stop
+endif
+|TraceSpace|
+if (策略强制或主动请求审核？) then (是)
+  :绑定候选、目标基线\n与发布策略;
+  |另一审核者|
+  :检查内容、来源\n及适用测试;
+  if (通过审核？) then (是)
+  else (否)
+    |发布成员或受托 Agent|
+    :按意见修订\n重新核查与送审;
+    stop
+  endif
+endif
+|TraceSpace|
+:原子校验内容、基线\n权限与发布策略;
+if (仍符合已检查的目标？) then (是)
+  :更新共享版本\n记录委托人、执行者与来源;
+  :同一请求重试\n返回原发布结果;
+  stop
+else (否)
+  :保留当前候选\n提示重新同步、核查与适用审核;
+  stop
+endif
+@enduml

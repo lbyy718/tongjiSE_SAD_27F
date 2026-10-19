@@ -1,0 +1,12 @@
+flowchart LR
+    U[用户 GUI] --> S[TraceSpace 业务服务]
+    A[Agent] --> C[受限 CLI]
+    C --> S
+    S --> V[对象版本、方案与来源]
+    S --> F[文件版本与项目快照]
+    S --> H[Harness 适配层]
+    H --> R[独立任务运行]
+    R --> A
+    R --> M[模型服务]
+    R --> T[获准文件与测试工具]
+    H --> S

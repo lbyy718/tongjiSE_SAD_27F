@@ -1,0 +1,21 @@
+title: 软件需求规格说明书
+subtitle: SRS Submission · 对话驱动的 AI 任务与协作工作空间
+running-title: 软件需求规格说明书
+report-date: 2026 年 10 月 19 日
+assignment-label: SYSTEM ANALYSIS & DESIGN · ASSIGNMENT 1 · SRS
+product-description: AI 任务可视化工作空间
+product-tagline: 对话操作 · 方案试验 · 协作接续 · 成果追溯
+github-directory: HW1/SRS
+document-kind: srs
+body-font-size: 10.5pt
+body-leading: 0.75em
+body-spacing: 1.05em
+lang: zh-CN
+toc: true
+toc-depth: 3
+format:
+  typst:
+    template: ../排版/report.typ
+    keep-typ: false
+filters:
+  - ../排版/submission.lua

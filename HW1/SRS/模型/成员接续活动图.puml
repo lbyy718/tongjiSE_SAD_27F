@@ -1,0 +1,45 @@
+@startuml
+!theme plain
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 16
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam activityBackgroundColor #F1F6F3
+skinparam activityBorderColor #4D756B
+skinparam swimlaneBorderColor #D8E2DD
+skinparam activityDiamondBackgroundColor #FFFFFF
+skinparam activityDiamondBorderColor #4D756B
+skinparam conditionStyle InsideDiamond
+|发起成员或受托 Agent|
+start
+:检查方案 A 的成果;
+:分享固定方案、输入\n成果与运行记录;
+|TraceSpace|
+:校验分享范围\n保存共享快照;
+|接续成员或受托 Agent|
+:查看可访问的材料\n核查来源并评论;
+if (需要继续修改？) then (是)
+  :从 A 派生方案 B\n补充材料或调整指令;
+  |TraceSpace|
+  :记录父方案与版本\n沿用数据访问限制;
+  |接续成员或受托 Agent|
+  :按准备与执行流程运行 B\n检查输出并修订;
+  :比较 A、B\n讨论依据与任务完成情况;
+  :选定具体方案与成果;
+else (否)
+  :保留评论\n或选定已有成果;
+endif
+if (需要更新团队共享版本？) then (是)
+  |TraceSpace|
+  :进入同步与发布流程;
+else (否)
+  |接续成员或受托 Agent|
+  :个人保留\n或继续分享方案;
+endif
+stop
+legend bottom
+分享、派生与个人选定均保留来源；
+原共享快照保持固定，发布才推进团队共享版本。
+endlegend
+@enduml

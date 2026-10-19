@@ -8,7 +8,7 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 项目处于构想与需求阶段。本仓库目前保存项目构想、SRS 草稿和课程笔记，尚未提供可运行的应用。
 
-项目定位以 [Idea 文档](HW1/Idea/Idea.md)为准；[SRS 草稿](HW1/SRS/SRS草稿.md)承接详细需求与验证，当前仍为需求讨论稿。Assignment 1 按 Idea、SRS、作业要求和 AI 使用记录分类；全组按统一模板持续记录 AI 使用，提交前分别汇总阶段反思。
+当前需求以 [SRS](HW1/SRS/SRS.md)为准，覆盖文档与代码任务、小团队异步协作和全流程对话操作；[Idea 文档](HW1/Idea/Idea.md)保留已提交构想。Assignment 1 按 Idea、SRS、作业要求和 AI 使用记录分类，AI 记录按阶段分文件维护。
 
 ## 核心功能规划
 
@@ -22,7 +22,7 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 ## 使用范围与核心概念
 
-首版面向单人本地使用，应用方向包括内容创作、AI harness 可视化和 Agent 工作流可视化。harness 可视化聚焦上下文组织、工具配置、执行控制和结果检查，首版计划接通一条有限的多步任务流程。
+首版面向个人及 2–4 人小型团队，支持文档分析和受控 Python 代码任务。文件树、画布和对话共用上下文，十二类用例支持手动或 AI 代办，按动作配置预授权、逐次确认和禁止；固定方案贯穿执行、比较、来源与异步接续。
 
 | 概念     | 含义                                     |
 | -------- | ---------------------------------------- |
@@ -40,21 +40,22 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 | 运行平台    | Windows 本地 Web 应用，通过浏览器使用      |
 | 前端        | TypeScript、React、Vite、React Flow        |
 | 后端        | Python、FastAPI、Pydantic、asyncio         |
-| 存储与比较  | SQLite、本地文件目录、difflib              |
+| 存储与比较  | Git、文本三方比较；元数据存储在设计阶段确定 |
 | AI 执行接入 | DeepSeek Harness（dsh）Python SDK                           |
 | 开发协作    | Git、GitHub Issues、Projects、Pull Request |
 
-DeepSeek Harness 负责在配置和权限允许的范围内执行任务、调用工具并生成成果；TraceSpace 负责组织配置、固定版本、保存接口提供的实际执行记录，并将产物与来源关联。用户负责确认执行范围、处理审批和判断成果。
+DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限、版本、执行记录与成果来源。用户可手动操作或通过对话授权 AI 连续代办；项目策略决定自动执行和人员确认范围。模型采用 BYOK，按上游返回的 token 展示用量与来源，配置价格后显示参考费用。
 
 ## 文档导航
 
 | 文档 | 内容 |
 | --- | --- |
 | [项目构想](HW1/Idea/Idea.md) | 项目定位、设计思路、概念界面、技术与计划；展示材料放 Idea 目录 |
-| [SRS 草稿](HW1/SRS/SRS草稿.md) | 详细需求与验证；正式 SRS 和建模文件放 SRS 目录 |
+| [SRS](HW1/SRS/SRS.md) | 现行需求、双场景协作、全流程对话与授权；模型在 SRS 目录 |
 | [Assignment 1 双语版](HW1/作业要求/System%20Analysis%20%26%20Design%20Assignment_1.zh.dual.pdf) | 中英对照阅读版本；译文尚未完成校核，要求以英文原文为准 |
 | [Assignment 1 原文](HW1/作业要求/System%20Analysis%20%26%20Design%20Assignment_1.pdf) | 正式作业要求 |
-| [全组 AI 使用记录](HW1/AI使用记录/AI工具使用记录.md) | 按 Idea、SRS 和成员维护实际工作，提交前汇总阶段反思 |
+| [Idea AI 使用记录](HW1/AI使用记录/AI工具使用记录.md)、[SRS AI 使用记录](HW1/AI使用记录/AI工具使用记录_SRS.md) | 两阶段分文件维护成员工作与反思 |
+| [SRS 排版配置](HW1/排版/srs.yml)、[SRS AI 记录配置](HW1/排版/ai-records-srs.yml) | 共用白底青绿 PDF 模板的阶段配置 |
 | [AI 使用记录模板](HW1/AI使用记录/AI工具使用记录_模板.md) | 队友填写的六项阶段表 |
 | [课程笔记索引](课程理解与选题/index.md)                                                       | 课程理解与选题基线                                   |
 | [第一讲重点](课程理解与选题/01_第一讲重点.md)                                                 | 课程定位与系统设计基础                               |

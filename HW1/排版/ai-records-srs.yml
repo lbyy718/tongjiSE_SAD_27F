@@ -1,0 +1,16 @@
+title: AI 工具使用记录
+subtitle: SRS 阶段 · 四名成员的工作记录与提示词摘要
+running-title: AI 工具使用记录 · SRS 阶段
+report-date: 2026 年 10 月 19 日
+github-directory: HW1/AI使用记录
+records-only: true
+landscape: true
+compact-title: true
+lang: zh-CN
+toc: false
+format:
+  typst:
+    template: ../排版/report.typ
+    keep-typ: false
+filters:
+  - ../排版/submission.lua
