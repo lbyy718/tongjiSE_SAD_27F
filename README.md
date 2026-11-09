@@ -6,7 +6,7 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 ## 当前进度
 
-项目处于构想与需求阶段。本仓库目前保存项目构想、SRS 草稿和课程笔记，尚未提供可运行的应用。
+正式实现路线已改为 DSH 插件：[最小骨架与本机启动方法](code/README.md)。当前已完成静态页面、网页与插件构建及基础测试；页面仅为示例占位，尚未验证真实 DSH 加载或接入真实执行。旧独立前端目录已删除。仓库同时保留项目构想、SRS 草稿和课程笔记。
 
 当前需求以 [SRS](HW1/SRS/SRS.md)为准，覆盖文档与代码任务、小团队异步协作和全流程对话操作；[Idea 文档](HW1/Idea/Idea.md)保留已提交构想。Assignment 1 按 Idea、SRS、作业要求和 AI 使用记录分类，AI 记录按阶段分文件维护。
 
@@ -37,11 +37,11 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 | 部分        | 计划选用                                   |
 | ----------- | ------------------------------------------ |
-| 运行平台    | Windows 本地 Web 应用，通过浏览器使用      |
-| 前端        | TypeScript、React、Vite、React Flow        |
-| 后端        | Python、FastAPI、Pydantic、asyncio         |
+| 运行平台    | DSH 插件，运行于宿主 Web 界面              |
+| 前端        | TypeScript、React；Vite 用于独立网页预览，React Flow 暂未引入 |
+| 宿主侧      | TypeScript 插件入口；当前无服务，不另建 FastAPI 后端 |
 | 存储与比较  | Git、文本三方比较；元数据存储在设计阶段确定 |
-| AI 执行接入 | DeepSeek Harness（dsh）Python SDK                           |
+| AI 执行接入 | 计划复用 DSH 宿主会话与工具能力，尚未接入 |
 | 开发协作    | Git、GitHub Issues、Projects、Pull Request |
 
 DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限、版本、执行记录与成果来源。用户可手动操作或通过对话授权 AI 连续代办；项目策略决定自动执行和人员确认范围。模型采用 BYOK，按上游返回的 token 展示用量与来源，配置价格后显示参考费用。
