@@ -6,9 +6,11 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 ## 当前进度
 
-正式实现路线已改为 DSH 插件：[最小骨架与本机启动方法](code/README.md)。当前已完成静态页面、网页与插件构建及基础测试；页面仅为示例占位，尚未验证真实 DSH 加载或接入真实执行。旧独立前端目录已删除。仓库同时保留项目构想、SRS 草稿和课程笔记。
+当前处于 Assignment 2：Design，正式实现采用 DSH `0.2.2-rc.1` 插件，源码和启动方法见 [工程说明](code/README.md)。已实现方案版本保存、独立 Run—Session 关联、原生对话嵌入、快照插入草稿及本地持久化。已有桌面验收记录覆盖页面加载、插件启停、草稿隔离和正常重启恢复，见[第二、三阶段验收](code/docs/phase2-3-verification.md)；模型回复、工具执行及审批仍待验证。
 
-当前需求以 [SRS](HW1/SRS/SRS.md)为准，覆盖文档与代码任务、小团队异步协作和全流程对话操作；[Idea 文档](HW1/Idea/Idea.md)保留已提交构想。Assignment 1 按 Idea、SRS、作业要求和 AI 使用记录分类，AI 记录按阶段分文件维护。
+[已提交 SRS](HW1/SRS/SRS.md)作为需求基线，覆盖文档与代码任务、小团队异步协作和全流程对话操作；当前实现为单机插件原型，范围与部署变化需在本阶段设计中说明。[Idea 文档](HW1/Idea/Idea.md)保留已提交构想，AI 使用记录按阶段维护。
+
+第 20 组中期展示安排在 **2026 年 11 月 16 日 13:30–15:05** 的课堂批次内，每组 6 分钟、全员到场，展示前上传幻灯片；最终设计成果截止 **11 月 20 日 19:00**。来源为 [Canvas 作业](https://canvas.tongji.edu.cn/courses/115967/assignments/120894)及[展示公告](https://canvas.tongji.edu.cn/courses/115967/discussion_topics/76821)。
 
 ## 核心功能规划
 
@@ -40,8 +42,8 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 | 运行平台    | DSH 插件，运行于宿主 Web 界面              |
 | 前端        | TypeScript、React；Vite 用于独立网页预览，React Flow 暂未引入 |
 | 宿主侧      | TypeScript 插件入口；当前无服务，不另建 FastAPI 后端 |
-| 存储与比较  | Git、文本三方比较；元数据存储在设计阶段确定 |
-| AI 执行接入 | 计划复用 DSH 宿主会话与工具能力，尚未接入 |
+| 存储与比较  | 当前以本地网页存储保存快照、运行映射与观察状态；文件版本及差异比较待设计 |
+| AI 执行接入 | 已接入 DSH 会话与原生对话；模型、工具及审批的端到端验证待完成 |
 | 开发协作    | Git、GitHub Issues、Projects、Pull Request |
 
 DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限、版本、执行记录与成果来源。用户可手动操作或通过对话授权 AI 连续代办；项目策略决定自动执行和人员确认范围。模型采用 BYOK，按上游返回的 token 展示用量与来源，配置价格后显示参考费用。
@@ -50,6 +52,10 @@ DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限�
 
 | 文档 | 内容 |
 | --- | --- |
+| [Assignment 2 原文](HW2/作业要求/System%20Analysis%20%26%20Design%20Assignment_2.pdf) · [中英对照版](HW2/作业要求/System%20Analysis%20%26%20Design%20Assignment_2.zh.dual.pdf) | 设计阶段正式要求；对照版已核对版面和关键交付要求 |
+| [插件可行性核查](HW2/设计依据/DSH模块化前端可行性核查.md) | 固定版本接口调查，连接后续验收记录 |
+| [工程说明](code/README.md) | 当前实现、获取构建、桌面启动和使用方法 |
+| [第一阶段验收](code/docs/phase1-verification.md) · [第二、三阶段验收](code/docs/phase2-3-verification.md) | 已有宿主显示、会话与持久化验证记录 |
 | [项目构想](HW1/Idea/Idea.md) | 项目定位、设计思路、概念界面、技术与计划；展示材料放 Idea 目录 |
 | [SRS](HW1/SRS/SRS.md) | 现行需求、双场景协作、全流程对话与授权；模型在 SRS 目录 |
 | [Assignment 1 双语版](HW1/作业要求/System%20Analysis%20%26%20Design%20Assignment_1.zh.dual.pdf) | 中英对照阅读版本；译文尚未完成校核，要求以英文原文为准 |

@@ -51,22 +51,11 @@ npm.cmd run preview
 
 仓库保留源码、构建脚本、配置、测试、README.md、AGENTS.md 和锁文件；不上传 `node_modules/`、`dist/`、`lib/`、`*.tgz`、`.npm-cache/`、`.dsh-dev/` 或 `.env`。私有仓库需先给协作者访问权限。正式开源分发前应明确项目许可。
 
-## 安装、构建和预览
+## 开发预览与构建产物
 
-需要 Node.js >= 22.12。
+以下命令均在仓库的 `code/` 目录执行。Node.js/npm 使用项目本地依赖；若新安装后找不到命令，重新打开终端刷新 PATH。
 
-Node.js/npm 与 Python 的 Conda 环境是独立的，不要求装在某个 Conda 环境里。Windows PowerShell 下若直接运行 npm 遇到脚本执行问题，可将下列命令中的 npm 换成 `npm.cmd`；如果找不到命令，先重新打开终端以刷新 PATH。
-
-```powershell
-cd E:\workspace\系统分析设计\code
-npm ci
-npm run build
-npm test
-npm run preview
-```
-
-预览地址：`http://127.0.0.1:4174/`。开发时用 `npm run dev`，地址 `http://127.0.0.1:5174/`。
-静态产物需要通过 HTTP 提供，不保证直接双击 `dist/index.html` 可用。
+预览地址：`http://127.0.0.1:4174/`。开发时用 `npm.cmd run dev`，地址 `http://127.0.0.1:5174/`。通过上述 HTTP 地址查看静态产物。
 
 ### Windows：找不到 tsc 或 vite
 
@@ -75,7 +64,6 @@ npm run preview
 先在运行本项目开发/预览服务的终端按 Ctrl+C，避免 Windows 上依赖文件被占用，再逐行执行：
 
 ```powershell
-cd E:\workspace\系统分析设计\code
 npm.cmd ci --include=dev
 npm.cmd run build
 npm.cmd test
@@ -105,14 +93,13 @@ npm pack
 
 ## 真实 DSH 桌面启动
 
-第一阶段已在本机隔离实例中验证页面加载、导航往返和插件停用与重新启用，见 `docs/phase1-verification.md`。第二、三阶段沿用同一启动器。
+已有验收记录覆盖静态页面、导航和插件启停，后续覆盖原生会话、草稿隔离及正常重启恢复，见[第一阶段](docs/phase1-verification.md)与[第二、三阶段](docs/phase2-3-verification.md)。这些记录对应原验收环境；每台新机器按下方首次初始化流程建立自己的隔离实例。
 
-### 现在重新打开测试窗口
+### 重新打开已初始化的测试窗口
 
-本机已完成初始化和本地链接，直接运行：
+在本机已完成首次初始化和本地链接后，于 `code/` 运行：
 
 ```powershell
-cd E:\workspace\系统分析设计\code
 npm.cmd run dsh:dev
 ```
 
@@ -142,7 +129,7 @@ npm.cmd run dsh:dev -- --check
 
 `--link` 使用与本机安装的 `dsh.cmd` 相同的 CLI 入口，执行 `plugin --profile desktop add <code绝对路径>`，链接已构建的源码目录，只写测试 profile。首次链接可能联网解析包；网络失败时保留测试目录，修复后重试，不重置 profile。请不要在 `--link` 同时修改插件管理页。
 
-**纠正旧命令说明：**该版本没有可依赖的 `--home` 参数；通过子进程 `DSH_HOME` 指定隔离目录。`desktop` profile 由 Electron 管理，不能用 CLI 的普通 profile 启动/初始化流程代替。当前脚本不自动初始化一个 CLI Web profile，也不修改安装目录。
+隔离目录通过子进程环境变量 `DSH_HOME` 指定；`desktop` profile 由 Electron 初始化和管理，开发启动器使用既有安装中的 CLI 链接插件。
 
 ### 修改代码后的开发循环
 
@@ -179,4 +166,4 @@ npm.cmd test
 
 - 官方 `dsh-v0.2.2-rc.1` 的插件打包教程：`docs/user/develop/basic/publish.md`。
 - 官方同版本 `packages/client/modules/README.md`、`packages/client/tsdown.client.ts` 和 `docs/subsystems/slots.md`。
-- 本工作区已保存原文与核查定位，见 `../HW2/DSH模块化前端可行性核查.md`。
+- 版本核查与原始出处定位见[插件可行性核查](../HW2/设计依据/DSH模块化前端可行性核查.md)。原始临时副本路径按当次核查环境记录。

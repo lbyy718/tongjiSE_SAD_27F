@@ -1,6 +1,8 @@
 # DSH 内开发 TraceSpace 模块化前端：可行性核查
 
-核查日期：2026-11-09。对象为本机已安装的 DSH `0.2.2-rc.1`，构建提交 `c59d10aff167ad7eefead4b3a9082fb57c8fbfe8`；本次没有断言它是最新版本。
+核查日期：2026-11-09。对象为核查环境中已安装的 DSH `0.2.2-rc.1`，构建提交 `c59d10aff167ad7eefead4b3a9082fb57c8fbfe8`。
+
+> 本文记录早期可行性调查与探针结果，保留当次结论和验证范围。后续进展见[第一阶段桌面验收](../../code/docs/phase1-verification.md)、[第二、三阶段验收](../../code/docs/phase2-3-verification.md)及[当前工程说明](../../code/README.md)。文中的 `E:/workspace/` 与临时证据路径属于原核查机器；可跨机器复核的官方版本和源码位置见第 7 节。
 
 ## 1. 结论与证据等级
 

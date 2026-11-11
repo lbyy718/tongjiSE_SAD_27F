@@ -7,7 +7,7 @@
 - [第一讲原始转写](2026-09-14_第一讲.md)
 - [第二讲原始转写](2026-09-21_第二讲.md)
 - [第三讲原始转写](2026-09-28_第三讲.md)
-- [课程导论课件](../1.%20Course%20Introduction%20%26%20System%20Design%20in%20the%20Agentic%20Era.pdf)
+- [Canvas 课程资料](https://canvas.tongji.edu.cn/courses/115967/files)：课程导论课件及后续讲义。
 - [Assignment 1 正式说明](../HW1/作业要求/System%20Analysis%20%26%20Design%20Assignment_1.pdf)
 
 ## 一句话课程定位
@@ -59,6 +59,11 @@
 
 - [第一讲重点](01_第一讲重点.md)
 - [第二讲重点](02_第二讲重点.md)
-- [第三讲重点](04_第三讲重点.md)
-- [Assignment 1 约束与选题框架](03_Assignment1约束与选题框架.md)
+- [第三讲重点](03_第三讲重点.md)
+- [Assignment 1 约束与选题框架](04_Assignment1约束与选题框架.md)
+- [第 5 周材料](week5.md)
+- [第 6 周材料](week6.md)
+- [第 7 周材料](week7.md)
+- [第 8 周材料](week8.md)
+- [Assignment 2 正式说明](../HW2/作业要求/System%20Analysis%20%26%20Design%20Assignment_2.pdf) · [中英对照](../HW2/作业要求/System%20Analysis%20%26%20Design%20Assignment_2.zh.dual.pdf)
 
