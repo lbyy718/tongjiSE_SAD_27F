@@ -1,0 +1,56 @@
+@startuml
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam activityBackgroundColor #F1F6F3
+skinparam activityBorderColor #168779
+skinparam activityDiamondBackgroundColor #FFFFFF
+skinparam activityDiamondBorderColor #4D756B
+title 分享接续、审核与团队发布
+|成员甲|
+start
+:保存固定方案、输入与成果;
+:选择分享内容和接收范围;
+|共享服务|
+:校验权限并保存分享清单;
+|成员乙|
+:获取、查看来源与评论;
+:派生自己的候选并继续编辑 / 执行;
+:比较并选定具体成果;
+:获取团队当前基线;
+if (团队基线已变化？) then (是)
+  :三方比较并处理冲突;
+  :保存合并后的拟发布快照;
+else (否)
+  :固定拟发布快照;
+endif
+:完成内容核查与适用代码测试;
+if (主动送审或项目强制审核？) then (是)
+  |另一审核成员|
+  :核查内容、来源、测试与目标基线;
+  if (审核通过？) then (是)
+    :保存绑定快照与基线的审核结论;
+  else (需修改)
+    |成员乙|
+    :继续修订候选;
+    stop
+  endif
+endif
+|成员乙|
+:提交发布请求;
+|共享服务|
+:短事务内重新检查权限、快照、基线与适用审核;
+if (发布条件仍满足？) then (是)
+  :更新团队基线;
+  :共同保存来源和发布结果;
+  |成员乙|
+  :显示发布成功;
+else (需更新)
+  |成员乙|
+  :保留候选，更新后重新核查并提交;
+endif
+stop
+@enduml

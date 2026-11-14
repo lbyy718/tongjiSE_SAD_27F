@@ -1,0 +1,61 @@
+@startuml
+top to bottom direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam dpi 150
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam classBackgroundColor #F1F6F3
+skinparam classBorderColor #168779
+skinparam classHeaderBackgroundColor #E1EEE8
+skinparam classAttributeIconSize 0
+skinparam nodesep 55
+skinparam ranksep 45
+hide circle
+hide methods
+title 任务、版本与执行领域模型
+class "任务" as Task {
+  目标
+  完成条件
+  选定成果引用
+}
+class "方案" as Plan {
+  名称
+  派生来源
+}
+class "方案版本" as PV {
+  版本标识
+  指令与模型配置
+  文件快照引用
+}
+class "对象版本" as BV {
+  对象标识与类型
+  版本标识
+  内容引用
+}
+class "Run" as Run {
+  执行状态
+  输入版本引用
+  时长与用量
+}
+class "Session" as Session {
+  宿主会话标识
+  对话与工具事件
+}
+class "成果版本" as Result {
+  内容快照引用
+  修改者
+  父成果引用
+}
+Task "1" *-right- "0..*" Plan
+Plan "1" *-right- "1..*" PV
+PV "0..*" -down-> "0..*" BV : 固定引用
+PV "1" -down- "0..*" Run
+Run "1" -left- "1" Session
+Run "0..1" -down- "0..*" Result : 生成
+Session -[hidden]right- Run
+Run -[hidden]right- BV
+@enduml

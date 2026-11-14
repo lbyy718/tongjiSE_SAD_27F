@@ -1,0 +1,36 @@
+@startuml
+top to bottom direction
+skinparam nodesep 45
+skinparam ranksep 40
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam rectangleBackgroundColor #F1F6F3
+skinparam rectangleBorderColor #168779
+skinparam roundcorner 12
+title TraceSpace 界面导航与关键用户流程
+rectangle "DSH 侧栏\nTraceSpace 入口" as Entry
+rectangle "工作空间\n文件树 + 文件 / 画布 + 对话\n项目 / 任务 / 方案" as Workspace
+rectangle "执行前确认\n输入版本 / 发送范围 / 工具与限制" as Confirm
+rectangle "运行记录\n状态 / 事件 / 审批 / 停止 / 成果" as Runs
+rectangle "方案比较\n输入配置 / 内容差异 / 测试 / 选定" as Compare
+rectangle "历史与来源\n版本 / Run / 人工修改 / 合并" as History
+rectangle "协作\n共享方案 / 评论 / 同步 / 审核 / 发布" as Collaboration
+Entry --> Workspace : 打开插件
+Workspace --> Confirm : 保存后执行
+Confirm --> Runs : 确认或有效预授权
+Runs --> Workspace : 调整并重跑
+Runs --> Compare : 检查候选
+Compare --> Workspace : 继续修订
+Compare --> Collaboration : 分享 / 发布
+Runs --> History : 查来源
+Compare --> History : 查版本
+Collaboration --> Workspace : 获取并派生
+note bottom of Workspace
+TraceSpace 内部导航固定；
+项目设置位于插件导航下方。
+end note
+@enduml

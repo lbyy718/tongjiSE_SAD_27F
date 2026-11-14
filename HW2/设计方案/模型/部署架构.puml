@@ -1,0 +1,42 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam nodeBackgroundColor #F1F6F3
+skinparam nodeBorderColor #4D756B
+skinparam artifactBackgroundColor #FFFFFF
+skinparam artifactBorderColor #168779
+skinparam databaseBackgroundColor #FFFFFF
+skinparam databaseBorderColor #4D756B
+title TraceSpace 部署架构：2–4 人异步协作
+node "成员甲电脑（Windows x64）" as A {
+  artifact "DSH Desktop 0.2.2-rc.1\nTraceSpace 前端 + 宿主业务插件" as AppA
+  database "甲的本地工作数据\nSQLite / Git / 文件 / Run 副本" as StoreA
+  AppA --> StoreA
+}
+node "成员乙电脑（Windows x64）" as B {
+  artifact "DSH Desktop 0.2.2-rc.1\nTraceSpace 前端 + 宿主业务插件" as AppB
+  database "乙的本地工作数据\nSQLite / Git / 文件 / Run 副本" as StoreB
+  AppB --> StoreB
+}
+node "共享服务主机\n成员电脑或服务器，单实例" as Server {
+  artifact "PocketBase\n认证 + 自定义协作业务路由" as PB
+  database "团队共享数据库\n固定快照 / 成员 / 审核 / 发布" as DB
+  artifact "共享文件存储" as Files
+  PB --> DB
+  PB --> Files
+}
+cloud "模型服务\n各成员使用自己的连接与凭据" as LLM
+AppA --> PB : 加密连接\n分享 / 获取 / 发布
+AppB --> PB : 加密连接\n分享 / 获取 / 发布
+AppA --> LLM : 模型请求
+AppB --> LLM : 模型请求
+note bottom of Server
+共享服务在线时交换团队内容；
+本地编辑与已配置的模型执行独立进行。
+end note
+@enduml

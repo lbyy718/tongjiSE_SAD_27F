@@ -1,0 +1,43 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 12
+skinparam ArrowColor #4D756B
+skinparam packageStyle rectangle
+skinparam packageBackgroundColor #F1F6F3
+skinparam packageBorderColor #4D756B
+skinparam componentBackgroundColor #FFFFFF
+skinparam componentBorderColor #168779
+skinparam databaseBackgroundColor #FFFFFF
+skinparam databaseBorderColor #4D756B
+skinparam defaultFontColor #293A38
+title TraceSpace 逻辑架构
+actor 项目成员 as User
+package "成员本地：DSH + TraceSpace" {
+  component "TraceSpace 界面\n文件 · 画布 · 运行 · 比较 · 协作" as UI
+  component "AI 业务工具 / CLI\n组织 · 编辑 · 查询 · 分享" as AI
+  component "本地业务服务\n对象与方案 · 版本与来源\n执行协调 · 比较 · 同步" as Local
+  component "DSH 执行能力\nSession · 模型 · 工具 · 审批" as DSH
+  database "本地数据\nSQLite · Git · 文件" as Data
+  folder "每 Run 工作副本" as Work
+}
+package "团队共享端" {
+  component "协作业务服务\n成员 · 分享 · 评论 · 审核 · 发布" as Shared
+  database "共享数据\nPocketBase 数据库与文件" as SharedData
+}
+cloud "模型服务\n成员配置的连接" as Model
+User --> UI : 手动操作与对话
+UI --> Local : 业务命令
+DSH --> AI : 授权调用
+AI --> Local : 同一组业务命令
+Local --> Data : 保存与查询
+Local --> DSH : 启动 / 跟踪 / 停止
+DSH --> Model : 模型请求
+DSH --> Work : 按策略执行工具
+Local --> Work : 准备副本 / 收集成果
+Local --> Shared : 分享 / 获取 / 发布
+Shared --> SharedData : 校验并保存
+@enduml

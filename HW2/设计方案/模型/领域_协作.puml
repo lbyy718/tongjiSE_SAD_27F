@@ -1,0 +1,51 @@
+@startuml
+top to bottom direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam dpi 150
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam classBackgroundColor #F1F6F3
+skinparam classBorderColor #168779
+skinparam classHeaderBackgroundColor #E1EEE8
+skinparam classAttributeIconSize 0
+skinparam nodesep 60
+skinparam ranksep 45
+hide circle
+hide methods
+title 项目共享、审核与发布领域模型
+class "项目" as Project {
+  项目标识
+  成员与权限
+  发布策略
+  当前基线引用
+}
+class "分享清单" as Share {
+  方案版本引用
+  输入与成果引用
+  接收范围
+}
+class "项目快照" as Snapshot {
+  快照标识
+  文件版本清单
+  对象与方案版本引用
+}
+class "发布记录" as Release {
+  发布者与时间
+  前一基线引用
+}
+class "审核结论" as Review {
+  审核者与结论
+  目标基线引用
+  策略版本
+}
+Project "1" *-right- "0..*" Share
+Project "1" *-down- "0..*" Release
+Share "0..*" -down-> "1" Snapshot : 共享
+Release "0..*" -right-> "1" Snapshot : 发布
+Review "0..*" -up-> "1" Snapshot : 审核
+Release -down-> Review : 适用审核
+@enduml

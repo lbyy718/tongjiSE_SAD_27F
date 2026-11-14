@@ -1,0 +1,50 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam packageStyle rectangle
+skinparam packageBackgroundColor #F1F6F3
+skinparam packageBorderColor #4D756B
+skinparam componentBackgroundColor #FFFFFF
+skinparam componentBorderColor #168779
+title TraceSpace 模块结构与依赖
+package "交互入口" {
+  component "界面适配\n文件 / 画布 / 对话 / 协作" as UI
+  component "AI 工具与 CLI 适配" as Tool
+}
+package "本地业务服务" {
+  component "业务命令入口\n身份 · 授权 · 预期版本" as Commands
+  component "工作空间与方案\n对象 / 引用 / 变更集" as Plans
+  component "版本与来源\n快照 / 差异 / 合并 / 历史" as Versions
+  component "执行协调\nRun / Session / 状态 / 成果" as Execution
+  component "协作客户端\n分享 / 同步 / 发布申请" as Sync
+}
+package "基础适配" {
+  component "本地数据适配\nSQLite / Git / 文件" as Storage
+  component "DSH 适配\n会话 / 工具 / 审批 / 事件" as Host
+  component "共享 API 适配\nPocketBase 业务路由" as Remote
+}
+UI --> Commands
+Tool --> Commands
+Commands --> Plans
+Commands --> Versions
+Commands --> Execution
+Commands --> Sync
+Plans --> Versions
+Plans --> Storage
+Versions --> Storage
+Execution --> Versions
+Execution --> Storage
+Execution --> Host
+Sync --> Versions
+Sync --> Storage
+Sync --> Remote
+note bottom of Commands
+GUI 与 AI 共用领域规则；
+远端团队状态由共享服务再次校验。
+end note
+@enduml

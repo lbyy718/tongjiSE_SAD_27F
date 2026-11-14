@@ -1,0 +1,46 @@
+@startuml
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam dpi 150
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #4D756B
+skinparam defaultFontColor #293A38
+skinparam sequenceParticipantBackgroundColor #E1EEE8
+skinparam sequenceParticipantBorderColor #168779
+skinparam sequenceLifeLineBorderColor #8AA59D
+skinparam sequenceGroupBorderColor #8AA59D
+skinparam sequenceGroupBackgroundColor #F1F6F3
+skinparam sequenceMessageAlign center
+skinparam sequenceMessageSpan true
+skinparam maxMessageSize 300
+skinparam sequenceMessageGap 6
+skinparam sequenceGroupFontSize 12
+skinparam sequenceDividerFontSize 12
+skinparam collectionsBackgroundColor #F1F6F3
+skinparam collectionsBorderColor #168779
+skinparam BoxPadding 3
+hide footbox
+title 任务执行与成果接入
+actor "成员" as U
+participant "TraceSpace\n业务服务" as T
+participant "DSH\n会话与工具" as D
+collections "文件与版本\n输入 / 工作副本 / 成果" as F
+group 准备与执行
+U -> T : 启动已保存方案
+T -> F : 固定输入与候选版本，准备副本
+T -> D : 创建 Session 并提交任务
+D --> T : 会话身份及受理状态
+D -> F : 在副本中读取、修改与测试
+D --> T : 执行事件及终态
+end
+group 成果保存与接入
+T -> F : 保存成果与来源，核对候选版本
+alt 候选未改变
+  T -> F : 接入新成果版本
+else 候选已有修改
+  T --> U : 比较双方，确认采用或合并
+end
+T --> U : 成果、状态与来源
+end
+@enduml

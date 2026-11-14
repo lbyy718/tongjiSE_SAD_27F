@@ -8,7 +8,7 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 当前处于 Assignment 2：Design，正式实现采用 DSH `0.2.2-rc.1` 插件，源码和启动方法见 [工程说明](code/README.md)。已实现方案版本保存、独立 Run—Session 关联、原生对话嵌入、快照插入草稿及本地持久化。已有桌面验收记录覆盖页面加载、插件启停、草稿隔离和正常重启恢复，见[第二、三阶段验收](code/docs/phase2-3-verification.md)；模型回复、工具执行及审批仍待验证。
 
-[已提交 SRS](HW1/SRS/SRS.md)作为需求基线，覆盖文档与代码任务、小团队异步协作和全流程对话操作；当前实现为单机插件原型，范围与部署变化需在本阶段设计中说明。[Idea 文档](HW1/Idea/Idea.md)保留已提交构想，AI 使用记录按阶段维护。
+[已提交 SRS](HW1/SRS/SRS.md)作为需求基线，覆盖文档与代码任务、小团队异步协作和全流程对话操作。[设计报告初稿](HW2/设计方案/设计报告.md)已形成，包含架构、模型、需求变更、界面流程和验证计划；当前实现为单机插件原型。[Idea 文档](HW1/Idea/Idea.md)保留已提交构想，AI 使用记录按阶段维护。
 
 第 20 组中期展示安排在 **2026 年 11 月 16 日 13:30–15:05** 的课堂批次内，每组 6 分钟、全员到场，展示前上传幻灯片；最终设计成果截止 **11 月 20 日 19:00**。来源为 [Canvas 作业](https://canvas.tongji.edu.cn/courses/115967/assignments/120894)及[展示公告](https://canvas.tongji.edu.cn/courses/115967/discussion_topics/76821)。
 
@@ -39,12 +39,15 @@ TraceSpace 将 AI 任务的目标、上下文、指令、工具配置、执行�
 
 | 部分        | 计划选用                                   |
 | ----------- | ------------------------------------------ |
-| 运行平台    | DSH 插件，运行于宿主 Web 界面              |
-| 前端        | TypeScript、React；Vite 用于独立网页预览，React Flow 暂未引入 |
-| 宿主侧      | TypeScript 插件入口；当前无服务，不另建 FastAPI 后端 |
-| 存储与比较  | 当前以本地网页存储保存快照、运行映射与观察状态；文件版本及差异比较待设计 |
-| AI 执行接入 | 已接入 DSH 会话与原生对话；模型、工具及审批的端到端验证待完成 |
+| 运行平台    | 每人本地 DSH Desktop `0.2.2-rc.1` + TraceSpace 插件 |
+| 前端        | TypeScript、React、React Flow；Vite 用于独立网页预览 |
+| 本地业务    | TypeScript 宿主服务，共用 GUI / AI 业务命令 |
+| 存储与比较  | SQLite 保存业务关系，Git 提供文本版本与比较，文件存储保存附件 |
+| 团队协作    | PocketBase + 自定义业务路由，管理成员、分享、审核与发布 |
+| AI 执行接入 | DSH Session、模型、工具与审批；每 Run 固定输入并使用工作副本 |
 | 开发协作    | Git、GitHub Issues、Projects、Pull Request |
+
+以上为目标设计；当前原型实现及已引入依赖见[工程说明](code/README.md)。
 
 DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限、版本、执行记录与成果来源。用户可手动操作或通过对话授权 AI 连续代办；项目策略决定自动执行和人员确认范围。模型采用 BYOK，按上游返回的 token 展示用量与来源，配置价格后显示参考费用。
 
@@ -53,6 +56,7 @@ DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限�
 | 文档 | 内容 |
 | --- | --- |
 | [Assignment 2 原文](HW2/作业要求/System%20Analysis%20%26%20Design%20Assignment_2.pdf) · [中英对照版](HW2/作业要求/System%20Analysis%20%26%20Design%20Assignment_2.zh.dual.pdf) | 设计阶段正式要求；对照版已核对版面和关键交付要求 |
+| [设计报告](HW2/设计方案/设计报告.md) | 三类架构、关键决策、设计模型、需求变更、UI/UX、风险及支持记录；同目录保存可编辑模型和图片 |
 | [插件可行性核查](HW2/设计依据/DSH模块化前端可行性核查.md) | 固定版本接口调查，连接后续验收记录 |
 | [工程说明](code/README.md) | 当前实现、获取构建、桌面启动和使用方法 |
 | [第一阶段验收](code/docs/phase1-verification.md) · [第二、三阶段验收](code/docs/phase2-3-verification.md) | 已有宿主显示、会话与持久化验证记录 |
