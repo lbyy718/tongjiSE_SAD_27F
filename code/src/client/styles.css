@@ -142,16 +142,67 @@
 .ts-app .ts-markdown-document { overflow-wrap: anywhere; }
 .ts-app .ts-mermaid-frame { width: 100%; border: 1px solid var(--ts-border); border-radius: 8px; background: white; margin: 12px 0; }
 .ts-app .ts-statusbar > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%; }
-.ts-app .ts-object-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-.ts-app .ts-object-toolbar, .ts-app .ts-graph-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--ts-border); font-size: var(--ts-font-secondary); }
-.ts-app .ts-object-toolbar label { display: flex; align-items: center; gap: 7px; }
-.ts-app .ts-object-toolbar :is(input,select), .ts-app .ts-object-inspector select { min-width: 0; max-width: 220px; padding: 6px; background: var(--ts-bg); color: var(--ts-ink); border: 1px solid var(--ts-border); border-radius: 6px; }
-.ts-app .ts-create-plan { display: flex; align-items: center; gap: 6px; }
-.ts-app .ts-create-plan input { width: 160px; }
-.ts-app .ts-zoom { margin-left: auto; display: flex; gap: 3px; }
-.ts-app .ts-zoom button { border: 1px solid var(--ts-border); border-radius: 5px; background: var(--ts-bg); color: var(--ts-ink); padding: 4px 9px; }
-.ts-app .ts-graph-scroll { min-height: 340px; flex: 1 0 380px; overflow: auto; background: radial-gradient(var(--ts-border) .7px, transparent .7px) 0 0 / 18px 18px var(--ts-soft); }
-.ts-app .ts-graph-plane { position: relative; }
+.ts-app .ts-object-workspace { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
+.ts-app .ts-canvas-toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 58px; border-bottom: 1px solid var(--ts-border); background: var(--ts-bg); z-index: 5; flex-shrink: 0; }
+.ts-app .ts-plan-identity { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
+.ts-app .ts-plan-switch { width: 30px; flex: 0 0 30px; border: 0; border-radius: 6px; color: var(--ts-muted); background: var(--ts-soft); padding: 5px 0; font-size: 0; cursor: pointer; }
+.ts-app .ts-plan-switch option { font-size: var(--ts-font-body); }
+.ts-app .ts-plan-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; padding: 5px 3px; color: var(--ts-ink); background: transparent; text-align: left; font-weight: 650; }
+.ts-app .ts-plan-title span { margin-left: 6px; color: var(--ts-muted); opacity: 0; font-weight: 400; }
+.ts-app .ts-plan-title:hover span, .ts-app .ts-plan-title:focus-visible span { opacity: 1; }
+.ts-app .ts-plan-title-input { width: 100%; min-width: 50px; padding: 5px; border: 1px solid var(--ts-green); border-radius: 5px; background: var(--ts-bg); color: var(--ts-ink); }
+.ts-app .ts-plan-state { color: var(--ts-muted); font-size: var(--ts-font-caption); white-space: nowrap; flex-shrink: 0; }
+.ts-app .ts-plan-dirty { color: var(--ts-green); }
+.ts-app .ts-canvas-toolbar-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.ts-app .ts-canvas-toolbar-actions .ts-button { padding: 6px 9px; }
+.ts-app .ts-canvas-menu-host { position: relative; }
+.ts-app .ts-canvas-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 230px; padding: 6px; border: 1px solid var(--ts-border); border-radius: 10px; background: var(--ts-bg); box-shadow: 0 8px 28px #00000018; z-index: 30; }
+.ts-app .ts-canvas-menu button { display: block; width: 100%; border: 0; border-radius: 6px; padding: 9px 10px; background: transparent; color: var(--ts-ink); text-align: left; font-size: var(--ts-font-secondary); }
+.ts-app .ts-canvas-menu button:hover { background: var(--ts-soft); }
+.ts-app .ts-canvas-menu small { display: block; color: var(--ts-muted); font-size: var(--ts-font-caption); margin-top: 2px; }
+.ts-app .ts-canvas-menu p { border-top: 1px solid var(--ts-border); padding: 9px 10px 3px; margin: 5px 0 0; color: var(--ts-muted); font-size: var(--ts-font-caption); }
+.ts-app .ts-canvas-body { position: relative; flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
+.ts-app .ts-canvas-surface { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.ts-app .ts-graph-viewport { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; background: radial-gradient(var(--ts-border) .8px, transparent .8px) var(--ts-soft); }
+.ts-app .ts-graph-viewport:active { cursor: grabbing; }
+.ts-app .ts-graph-transform { position: absolute; left: 0; top: 0; transform-origin: 0 0; width: 0; height: 0; }
+.ts-app .ts-canvas-caption { position: absolute; bottom: 14px; left: 14px; display: flex; flex-direction: column; gap: 3px; color: var(--ts-muted); font-size: var(--ts-font-caption); pointer-events: none; }
+.ts-app .ts-canvas-caption span { width: fit-content; background: color-mix(in srgb, var(--ts-bg) 88%, transparent); padding: 2px 6px; border-radius: 4px; }
+.ts-app .ts-canvas-zoom { position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; padding: 3px; border: 1px solid var(--ts-border); border-radius: 9px; background: var(--ts-bg); box-shadow: 0 2px 8px #00000008; }
+.ts-app .ts-canvas-zoom button { border: 0; background: transparent; color: var(--ts-ink); padding: 5px 8px; font-size: var(--ts-font-caption); border-radius: 5px; }
+.ts-app .ts-canvas-zoom button:hover { background: var(--ts-soft); }
+.ts-app .ts-canvas-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; padding: 25px; text-align: center; cursor: default; }
+.ts-app .ts-canvas-empty-symbol { font-size: 42px; color: var(--ts-green); margin-bottom: 8px; }
+.ts-app .ts-canvas-empty h2 { font-size: var(--ts-font-title); font-weight: 550; margin: 6px 0; }
+.ts-app .ts-canvas-empty p { color: var(--ts-muted); font-size: var(--ts-font-secondary); line-height: 1.9; margin: 5px 0 18px; }
+.ts-app .ts-canvas-drawer { flex: 0 0 300px; width: 300px; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--ts-border); background: var(--ts-bg); z-index: 4; }
+.ts-app .ts-canvas-drawer > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 17px 16px 13px; border-bottom: 1px solid var(--ts-border); }
+.ts-app .ts-canvas-drawer header small { font-size: 9px; color: var(--ts-green); letter-spacing: 1.4px; }
+.ts-app .ts-canvas-drawer h3 { font-size: var(--ts-font-body); line-height: 1.5; margin: 4px 0 0; overflow-wrap: anywhere; }
+.ts-app .ts-canvas-drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 0 16px 18px; font-size: var(--ts-font-secondary); }
+.ts-app .ts-canvas-drawer :is(input,select) { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--ts-border); border-radius: 6px; color: var(--ts-ink); background: var(--ts-bg); font-size: var(--ts-font-secondary); }
+.ts-app .ts-detail-section { padding: 16px 0; border-bottom: 1px solid var(--ts-border); }
+.ts-app .ts-detail-section label { display: grid; gap: 5px; margin-bottom: 10px; color: var(--ts-muted); }
+.ts-app .ts-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ts-app .ts-detail-section h4 { margin: 0 0 10px; font-weight: 550; color: var(--ts-ink); }
+.ts-app .ts-detail-section h4 span { color: var(--ts-muted); font-weight: 400; }
+.ts-app .ts-text-button { background: transparent; border: 0; padding: 4px 0; color: var(--ts-green); text-align: left; font-size: var(--ts-font-secondary); }
+.ts-app .ts-danger { color: #b84b4b; margin-top: 15px; }
+.ts-app .ts-source-path, .ts-app .ts-drawer-hint { color: var(--ts-muted); font-size: var(--ts-font-caption); line-height: 1.8; overflow-wrap: anywhere; }
+.ts-app .ts-content-excerpt { max-height: 210px; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; font: inherit; padding: 10px; background: var(--ts-soft); border-radius: 6px; margin: 8px 0 0; }
+.ts-app .ts-associated { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 7px; font-size: var(--ts-font-caption); }
+.ts-app .ts-add-relation { display: grid; grid-template-columns: 85px minmax(0,1fr); gap: 7px; margin-top: 12px; }
+.ts-app .ts-add-relation button { grid-column: 1 / -1; }
+.ts-app .ts-library-search { margin-top: 16px; }
+.ts-app .ts-library-item, .ts-app .ts-history-item { padding: 14px 0; border-bottom: 1px solid var(--ts-border); }
+.ts-app .ts-library-item small { color: var(--ts-muted); font-size: var(--ts-font-caption); display: block; }
+.ts-app .ts-library-item strong { display: block; margin: 3px 0 9px; font-weight: 550; }
+.ts-app .ts-history-item > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ts-app .ts-history-item time { font-size: var(--ts-font-caption); color: var(--ts-muted); }
+.ts-app .ts-history-item p { color: var(--ts-muted); margin: 6px 0 10px; font-size: var(--ts-font-caption); }
+.ts-app .ts-block-role { color: var(--ts-muted); font-size: 11px; border-top: 1px solid var(--ts-border); padding-top: 8px; margin-top: auto; }
+@container (max-width: 680px) { .ts-app .ts-canvas-drawer { position: absolute; right: 0; top: 0; bottom: 0; width: min(320px, 90%); box-shadow: -6px 0 24px #00000010; } .ts-app .ts-canvas-caption span:last-child { display: none; } }
+@container (max-width: 420px) { .ts-app .ts-canvas-toolbar { gap: 5px; padding-inline: 8px; } .ts-app .ts-plan-state { display: none; } .ts-app .ts-canvas-toolbar-actions .ts-button { font-size: 11px; padding-inline: 6px; } }
 .ts-app .ts-graph-edges { position: absolute; inset: 0; pointer-events: none; color: var(--ts-muted); }
 .ts-app .ts-edge path { stroke: currentColor; stroke-width: 1.6; }
 .ts-app .ts-edge-reference path, .ts-app .ts-edge-produce path { stroke-dasharray: 5 5; }
@@ -162,7 +213,12 @@
 .ts-app .ts-block-selected { outline: 2px solid var(--block-color); outline-offset: 2px; }
 .ts-app .ts-block-instruction, .ts-app .ts-block-rule { --block-color: #9364cc; }
 .ts-app .ts-block-text { --block-color: #248c85; }
-.ts-app .ts-object-inspector input { padding: 6px 8px; border: 1px solid var(--ts-border); border-radius: 6px; background: var(--ts-bg); color: var(--ts-ink); }
+.ts-app .ts-category-settings { max-width: 650px; margin: 14px 0; }
+.ts-app .ts-category-settings h3 { font-size: var(--ts-font-body); margin: 0 0 5px; }
+.ts-app .ts-category-settings form { display: flex; gap: 8px; margin-top: 10px; }
+.ts-app .ts-category-settings input { min-width: 0; flex: 1; padding: 7px 9px; border: 1px solid var(--ts-border); border-radius: 6px; background: var(--ts-bg); color: var(--ts-ink); }
+.ts-app .ts-category-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ts-app .ts-category-tags span { padding: 3px 8px; background: var(--ts-soft); border: 1px solid var(--ts-border); border-radius: 5px; font-size: var(--ts-font-caption); }
 .ts-app .ts-block-tool { --block-color: #248c85; }
 .ts-app .ts-block-target { --block-color: #dd9a24; }
 .ts-app .ts-block-artifact { --block-color: #168779; border-style: dashed; }
@@ -170,12 +226,6 @@
 .ts-app .ts-block-badges > span { padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--block-color) 10%, transparent); }
 .ts-app .ts-block strong { overflow-wrap: anywhere; }
 .ts-app .ts-block-description { color: var(--ts-muted); font-size: var(--ts-font-caption); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ts-app .ts-graph-empty { padding: 65px 35px; max-width: 640px; color: var(--ts-muted); line-height: 2; }
-.ts-app .ts-object-inspector { padding: 12px; border-top: 1px solid var(--ts-border); font-size: var(--ts-font-secondary); }
-.ts-app .ts-inspector-heading, .ts-app .ts-relation-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.ts-app .ts-object-inspector pre { max-height: 250px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ts-app .ts-relation-list { list-style: none; padding: 0; }
-.ts-app .ts-relation-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ts-app .ts-modal-backdrop { position: fixed; inset: 0; z-index: 900; background: #0005; display: grid; place-items: center; padding: 20px; }
 .ts-app .ts-object-dialog { background: var(--ts-bg); border-radius: 12px; padding: 22px; width: min(620px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 12px 48px #0003; }
 .ts-app .ts-object-dialog h2 { margin-top: 0; font-size: var(--ts-font-title); }
