@@ -5,7 +5,7 @@ import type { SessionStatus } from './workspace';
 
 export const statusLabel: Record<SessionStatus, string> = {
   blank: '空白会话', running: 'DSH 执行中', waiting: '等待人工操作',
-  idle: 'DSH 空闲（不代表成功）', error: 'DSH 报告错误', unavailable: '会话不可用',
+  idle: 'DSH 空闲', error: 'DSH 报告错误', unavailable: '会话不可用',
 };
 
 export function SessionSeat({ sessionId, useSession, useSessionStatus, useInput, inputActions, renderFactorySlot, bridge }: SessionSeatProps) {
