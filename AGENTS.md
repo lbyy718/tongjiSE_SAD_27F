@@ -34,8 +34,8 @@
 - 改变目录、命令、兼容版本或实现边界时同步更新 `code/README.md`。
 
 ## 已有验收基线与桌面开发
-- 第一阶段记录 DSH 0.2.2-rc.1 静态页面、原生聊天页往返及插件启停，见 `code/docs/phase1-verification.md`。
-- 第二、三阶段记录原生对话嵌入、两个方案对应独立运行、草稿隔离和正常重启恢复，见 `code/docs/phase2-3-verification.md`；模型消息、工具执行与审批待验证。各机器首次开发按 `code/README.md` 初始化独立测试环境。
+- 第一阶段记录 DSH 0.2.2-rc.1 静态页面、原生聊天页往返及插件启停，见 `code/docs/archive/phase1-verification.md`。
+- 第二、三阶段记录原生对话嵌入、两个方案对应独立运行、草稿隔离和正常重启恢复，见 `code/docs/archive/phase2-3-verification.md`；模型消息、工具执行与审批待验证。各机器首次开发按 `code/README.md` 初始化独立测试环境。
 - 在 `code/` 运行 `npm.cmd run dsh:dev` 打开独立测试实例；`-- --check` 检查安装，首次欢迎流程完成后用 `-- --link` 链接插件，复用已安装的桌面版 CLI。
 - 测试使用 `code/.dsh-dev/` 中的独立 DSH 与 Electron 数据，日常账号保持原样。凭据、会话和原始日志只保留本地，排除 Git、打包和文档附件。
 - `desktop` profile 由 Electron 初始化，升级宿主时重新核查接口与启动流程。
