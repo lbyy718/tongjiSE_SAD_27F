@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { projectContribution } from '../remote';
 import { decodeProject, type Command } from '../domain';
 import type { ProjectApi } from './ProjectCanvas';
@@ -60,25 +59,6 @@ export function apply(ctx: HostContext): void {
     for (const listener of navigation) listener();
     ctx.layout?.selectPanel('tracespace');
   }
-  ctx.effect?.(() => {
-    const list = ctx.sessions.list;
-    const panels = ctx.layout?.panelInfo;
-    if (!list || !panels) return () => {};
-    let timer: number | undefined;
-    const check = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (panels.getSnapshot().activePanelId !== null) return;
-        const state = list.getSnapshot();
-        const sessionId = state.ids.find((id) => (state.byId[id]?.retainedBy.mainView ?? 0) > 0);
-        if (!sessionId) return;
-        try { const run = repo.read().runs.find((item) => item.sessionId === sessionId); if (run) openRun(run.id); } catch { return; }
-      }, 0);
-    };
-    const unlist = list.subscribe(check);
-    const unpanel = panels.subscribe(check);
-    return () => { unlist(); unpanel(); window.clearTimeout(timer); };
-  });
   function ReturnToTraceSpace({ sessionId }: { sessionId: string }) {
     let runId: string | undefined;
     try { runId = repo.read().runs.find((run) => run.sessionId === sessionId)?.id; } catch { /* Leave the native conversation available. */ }
@@ -86,11 +66,6 @@ export function apply(ctx: HostContext): void {
       if (!runId) return;
       openRun(runId);
     }
-    useEffect(() => {
-      if (!runId) return;
-      const timer = window.setTimeout(open, 0);
-      return () => window.clearTimeout(timer);
-    }, [runId]);
     return runId ? <button type="button" onClick={open}>在 TraceSpace 中打开</button> : null;
   }
   const remoteFiles = ctx.remote?.workspaceFiles;
