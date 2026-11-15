@@ -35,6 +35,29 @@ test('fork selects exact saved versions and drag only changes layout', () => {
   assert.deepEqual(state.plans[1].parent, { planId, versionId });
   assert.equal(state.plans[1].members[0].versionId, state.plans[0].versions[0].members[0].versionId);
 });
+test('custom categories and per-plan roles preserve saved history', () => {
+  let { state, planId, blockId } = seeded();
+  state = act(state, { type: 'plan.save', planId });
+  const fixed = state.plans[0].versions[0];
+  state = act(state, { type: 'category.create', title: '决策' });
+  const categoryId = state.categories[0].id;
+  state = act(state, { type: 'member.classify', planId, blockId, role: 'target', categoryId });
+  state = act(state, { type: 'plan.save', planId });
+  assert.equal(state.plans[0].versions.length, 2);
+  assert.equal(fixed.members[0].role, undefined);
+  assert.equal(state.plans[0].versions[1].members[0].categoryId, categoryId);
+  assert.match(planContext(state, planId, state.plans[0].versions[1].id), /修改目标 · 决策/);
+  state = act(state, { type: 'plan.fork', planId, versionId: fixed.id, title: 'B' });
+  assert.equal(state.plans[1].members[0].role, undefined);
+  assert.throws(() => act(state, { type: 'member.classify', planId, blockId, role: 'target', categoryId: 'missing' }), /分类不存在/);
+  const reused = act(state, { type: 'category.create', title: '决策' });
+  assert.equal(reused.revision, state.revision);
+});
+test('new file, text and rule content accepts independent roles', () => {
+  let state = act(emptyProject(), { type: 'plan.create', title: '新模型' });
+  for (const kind of ['file', 'text', 'rule']) state = act(state, { type: 'block.create', planId: state.plans[0].id, kind, title: kind, content: '内容' });
+  assert.deepEqual(state.blocks.map((item) => item.kind), ['file', 'text', 'rule']);
+});
 test('invalid edges and stale writes are rejected without mutating input', () => {
   const { state, planId, blockId } = seeded();
   assert.throws(() => act(state, { type: 'relation.add', planId, source: blockId, target: blockId, kind: 'reference' }), /关系无效/);

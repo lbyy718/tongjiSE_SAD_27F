@@ -26,7 +26,7 @@ async function exchange(ctx: Host, request: Request, author: 'user' | 'ai') {
   } else if (request.action === 'import') {
     if (!request.planId || !Array.isArray(request.paths) || !request.paths.length || request.paths.length > 50 || !Number.isSafeInteger(request.revision)) throw new Error('导入需要方案、1–50 个文件和预期版本。');
     const snapshots = await Promise.all(request.paths.map((path) => importFile(cwd, path)));
-    project = await changeProjectBatch(cwd, snapshots.map((snapshot) => ({ type: 'block.create', planId: request.planId!, kind: 'material', ...snapshot })), request.revision!, author);
+    project = await changeProjectBatch(cwd, snapshots.map((snapshot) => ({ type: 'block.create', planId: request.planId!, kind: 'file', ...snapshot })), request.revision!, author);
   } else throw new Error('不支持的项目操作。');
   return { project, location: `${cwd.replace(/[\\/]$/, '')}/.tracespace/workspace.json` };
 }
@@ -46,7 +46,7 @@ export function apply(ctx: Host): void {
   ctx.effect(() => ctx.typert.register({ package: 'dsh-tracespace', face: 'host', schemas: [], invocations: projectRemote.descriptors, model: { services: [], events: [], objects: [] } }));
   ctx.tools.register(defineTool({
     name: 'tracespace_workspace',
-    description: 'Read and manage the TraceSpace object workspace for the CURRENT session project. Read first to get revision and object/plan IDs. Objects: material, instruction, tool (descriptive only), target, artifact. Each block.save creates an immutable content version; member.set selects a version; relation.add uses reference/modify/produce; plan.save freezes a combination; plan.fork derives from a saved combination. Use command JSON matching the operation. GUI observes these same saved changes. No source file is overwritten. Do not edit .tracespace/workspace.json directly.',
+    description: 'Read and manage the TraceSpace object workspace for the CURRENT session project. Read first to get revision and object/plan IDs. Content kinds: file, text, rule; legacy kinds remain readable. Roles belong to plan members: reference, target, result, note. Create project categories with {"type":"category.create","title":"Decision"}, then set a member role/category with {"type":"member.classify","planId":"...","blockId":"...","role":"target","categoryId":"..."}. Models, actual tools and permissions are managed by DSH. Each block.save creates an immutable content version; member.set selects a version; relation.add uses reference/modify/produce; plan.save freezes a combination; plan.fork derives from a saved combination. Use command JSON matching the operation. GUI observes these same saved changes. No source file is overwritten. Do not edit .tracespace/workspace.json directly.',
     parameters: {
       action: { type: 'string', required: true, enum: ['read', 'command', 'import'] },
       revision: { type: 'integer', description: 'Required for mutations: revision returned by the latest read.' },

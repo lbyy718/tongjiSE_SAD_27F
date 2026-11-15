@@ -159,7 +159,9 @@
 .ts-app .ts-block { --block-color: #4485d9; position: absolute; display: flex; flex-direction: column; gap: 9px; width: 220px; min-height: 128px; padding: 14px; background: var(--ts-bg); border: 1px solid color-mix(in srgb, var(--block-color) 45%, var(--ts-border)); border-radius: 10px; color: var(--ts-ink); text-align: left; cursor: grab; touch-action: none; box-shadow: 0 2px 6px #00000008; font-size: var(--ts-font-body); }
 .ts-app .ts-block:active { cursor: grabbing; }
 .ts-app .ts-block-selected { outline: 2px solid var(--block-color); outline-offset: 2px; }
-.ts-app .ts-block-instruction { --block-color: #9364cc; }
+.ts-app .ts-block-instruction, .ts-app .ts-block-rule { --block-color: #9364cc; }
+.ts-app .ts-block-text { --block-color: #248c85; }
+.ts-app .ts-object-inspector input { padding: 6px 8px; border: 1px solid var(--ts-border); border-radius: 6px; background: var(--ts-bg); color: var(--ts-ink); }
 .ts-app .ts-block-tool { --block-color: #248c85; }
 .ts-app .ts-block-target { --block-color: #dd9a24; }
 .ts-app .ts-block-artifact { --block-color: #168779; border-style: dashed; }
