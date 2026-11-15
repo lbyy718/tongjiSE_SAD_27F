@@ -124,7 +124,7 @@ export function installSessionBridge(ctx: Context): void {
       const versionId = turn?.planVersionId ?? plan.versions.at(-1)?.id;
       const fixed = versionId ? planContext(entry.project, plan.id, versionId) : '';
       if (fixed.length > 160000) throw new Error('当前方案上下文超过 160000 字符，请减少本次材料。');
-      return `TraceSpace 当前任务方案：${plan.id}。直接处理用户任务，使用 DSH 搜索和阅读工作区，自行发现相关文件。用户手选材料是可选的。用 tracespace_workspace 读取 revision，将选定材料和成果导入当前方案，按需要设置 reference/target/result/note 用途及自定义分类；每轮探索完成保存方案。工具、模型与审批由 DSH 管理。原始要求已经关联到会话，无需逐句创建提示词卡。导入表示选定内容快照，实际访问另由宿主工具事件记录。\n\n${fixed}`;
+      return `TraceSpace 当前任务方案：${plan.id}。直接处理用户任务，使用 DSH 搜索和阅读工作区，自行发现相关文件。用户手选材料是可选的。用 tracespace_workspace 读取 revision，将选定材料和成果导入当前方案，按需要设置 reference（参考资料）/instruction（任务要求）/target（修改目标）/result（成果）/note（补充说明）用途及自定义分类。通过 category.create/category.rename 创建和改名分类，member.classify 修改对象在方案中的用途与分类；member.set 使用已有对象的具体版本，block.copy 创建保留来源的独立副本，replace:true 将当前引用改为副本并保留连线。relation.add 必须指定 label，表达 source 通过该关系对 target 产生作用，例如访谈记录支持要求、要求约束报告；可用支持、约束、提供素材、生成、验证、关联或用户自定义名称，description 补充说明；relation.update 编辑名称或说明，relation.remove 删除关系。使用已有对象与对象间关系是独立操作，界面与这些命令一致。各方案独立采用对象版本，更新某方案时保留其他方案的原版本。每轮探索完成保存方案。工具、模型与审批由 DSH 管理。原始要求已经关联到会话，无需逐句创建提示词卡。导入表示选定内容快照，实际访问另由宿主工具事件记录。\n\n${fixed}`;
     },
   });
   ctx.on('tools/result', (exec, result) => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyCommand, emptyProject, type Command, type Project } from '../domain';
-import type { ProjectApi } from './ProjectCanvas';
+import type { ProjectApi } from '../project-api';
 
 export function useProject(api: ProjectApi | undefined, sessionId: string | undefined, onError: (message: string) => void) {
   const [project, setProject] = useState<Project>(emptyProject);
