@@ -2,13 +2,13 @@ import type { HostSessions } from './host-contract';
 import { addRun, type Run, type WorkspaceRepo } from './workspace';
 
 /** Keep a successful DSH creation recoverable if the subsequent local write fails. */
-export function runController(repo: WorkspaceRepo, sessions: HostSessions, rename?: (sessionId: string, title: string) => Promise<void>) {
+export function runController(repo: WorkspaceRepo, sessions: HostSessions, rename?: (sessionId: string, title: string) => Promise<void>, bind?: (sessionId: string, versionId: string) => Promise<void>) {
   let busy = false;
   let pending: Omit<Run, 'observations'> | undefined;
   return {
     get busy() { return busy; },
     get pending() { return pending !== undefined; },
-    async start(versionId?: string, workspace?: { workspaceId: string; cwd: string }) {
+    async start(versionId?: string, workspace?: { workspaceId: string; cwd: string }, existingSessionId?: string) {
       if (busy) throw new Error('正在创建运行，请稍候。');
       busy = true;
       try {
@@ -19,11 +19,12 @@ export function runController(repo: WorkspaceRepo, sessions: HostSessions, renam
           }
           const id = crypto.randomUUID();
           let sessionId: string;
-          try { sessionId = await sessions.create(workspace); }
+          try { sessionId = existingSessionId ?? await sessions.create(workspace); }
           catch { throw new Error('DSH 未能创建会话。请检查宿主连接后重试；本次未写入运行记录。'); }
-          pending = { id, versionId, sessionId, createdAt: new Date().toISOString(), ...(workspace ?? {}), contextPrepared: false };
+          pending = { id, versionId, sessionId, createdAt: new Date().toISOString(), ...(workspace ?? {}), contextPrepared: !!bind };
         }
         const entry = pending;
+        if (bind) await bind(entry.sessionId, entry.versionId);
         const next = repo.update((current) => addRun(current, entry));
         pending = undefined;
         let warning = '';

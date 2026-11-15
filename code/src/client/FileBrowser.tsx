@@ -11,8 +11,8 @@ function FileSelection({ entry }: { entry: Entry }) {
 }
 const TREE_OPTIONS = { fallback: null, slots: { accessory: FileSelection } };
 
-export function FileBrowser({ files, seat, sessionId, current, onPreview, onReference, references = [], onRemove }: {
-  files?: WorkspaceFiles; seat?: MainSeatProps; sessionId?: string; current?: string;
+export function FileBrowser({ files, seat, sessionId, current, onPreview, onReference, references = [], onRemove, onCollapse }: {
+  files?: WorkspaceFiles; seat?: MainSeatProps; sessionId?: string; current?: string; onCollapse?: () => void;
   onPreview: (preview: FilePreview) => void; onReference: (paths: readonly string[]) => void;
   references?: readonly string[]; onRemove?: (paths: readonly string[]) => void;
 }) {
@@ -97,7 +97,7 @@ export function FileBrowser({ files, seat, sessionId, current, onPreview, onRefe
     canOpen: (entry: Entry) => entry.meta?.kind === 'file',
   }, TREE_OPTIONS);
   return <>
-    <div className="ts-pane-heading"><strong>项目文件</strong><button className="ts-icon-button" title="刷新文件" aria-label="刷新文件" onClick={() => setRefresh((value) => value + 1)}>↻</button></div>
+    <div className="ts-pane-heading"><strong>项目文件</strong><div><button className="ts-icon-button" title="刷新文件" aria-label="刷新文件" onClick={() => setRefresh((value) => value + 1)}>↻</button>{onCollapse && <button className="ts-icon-button" title="收起文件区" aria-label="收起文件区" onClick={onCollapse}>‹</button>}</div></div>
     {loading && <p className="ts-note" role="status">正在读取…</p>}
     {error && <p className="ts-error" role="alert">{error}</p>}
     {!sessionId && <div className="ts-placeholder"><span>▤</span><p>选择已有工作区以浏览文件。</p><small>工作区需有一个可读取的 DSH 会话。</small></div>}

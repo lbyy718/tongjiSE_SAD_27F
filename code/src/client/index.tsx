@@ -31,6 +31,7 @@ export function apply(ctx: HostContext): void {
   }
   const projectApi: ProjectApi = {
     read: (sessionId) => exchange({ sessionId, action: 'read' }),
+    bind: (sessionId, planId) => exchange({ sessionId, action: 'bind', planId }),
     command: (sessionId: string, command: Command, revision: number) => exchange({ sessionId, action: 'command', command, revision }),
     import: (sessionId, planId, paths, revision) => exchange({ sessionId, action: 'import', planId, paths, revision }),
   };
@@ -45,7 +46,11 @@ export function apply(ctx: HostContext): void {
       if (!result?.ok) throw new Error(result?.error?.message ?? '会话命名失败');
     } finally { reference.release(); }
   };
-  const runs = runController(repo, ctx.sessions, rename);
+  const runs = runController(repo, ctx.sessions, rename, async (sessionId, versionId) => {
+    const version = repo.read().versions.find((item) => item.id === versionId);
+    if (!version?.planId) throw new Error('该输入没有关联对象方案。');
+    await projectApi.bind(sessionId, version.planId);
+  });
   const returns = {
     getRunId: () => { const id = requestedRunId; requestedRunId = undefined; return id; },
     subscribe: (listener: () => void) => { navigation.add(listener); return () => { navigation.delete(listener); }; },

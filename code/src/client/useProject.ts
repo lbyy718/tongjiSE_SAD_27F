@@ -30,7 +30,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
       try {
         const result = await api!.read(sessionId!);
         if (generation.current !== scope || locked.current || result.project.revision < current.current.revision) return;
-        if (result.project.revision !== current.current.revision || !reported) receive(result.project, result.location);
+        if (JSON.stringify(result.project) !== JSON.stringify(current.current) || !reported) receive(result.project, result.location);
         setReady(true); reported = true;
       } catch (cause) { if (generation.current === scope && !reported) { onError(cause instanceof Error ? cause.message : String(cause)); reported = true; } }
       finally { reading = false; }

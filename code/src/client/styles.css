@@ -31,7 +31,6 @@
 .ts-app .ts-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 2px; border-top: .5px solid var(--ts-border); font-size: 11px; }
 .ts-app .ts-file-actions > span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .ts-app .ts-file-actions .ts-button { font-size: 10px; padding: 4px 7px; }
-.ts-app .ts-collapse-files { color: var(--ts-muted); font-size: 11px; padding: 10px; background: transparent; border: 0; border-top: .5px solid var(--ts-border); }
 .ts-app .ts-content { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .ts-app .ts-content-toolbar { min-height: 51px; padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: .5px solid var(--ts-border); }
 .ts-app .ts-view-switch { display: flex; gap: 3px; align-items: center; }
@@ -59,7 +58,9 @@
 .ts-app .ts-version-strip .ts-button { margin-left: auto; padding: 5px 8px; font-size: 10px; }
 .ts-app .ts-statusbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 13px; color: var(--ts-muted); font-size: 9px; border-top: .5px solid var(--ts-border); }
 .ts-app .ts-chat { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-left: .5px solid var(--ts-border); background: var(--ts-bg); }
-.ts-app .ts-chat > .ts-pane-heading { border-bottom: .5px solid var(--ts-border); }
+.ts-app .ts-chat > .ts-pane-heading { border-bottom: .5px solid var(--ts-border); flex-wrap: wrap; }
+.ts-app .ts-chat > .ts-pane-heading .ts-run-select { flex: 1 0 100%; width: 100%; max-width: 100%; margin: 0; }
+.ts-app .ts-files .ts-pane-heading > div { display: flex; align-items: center; }
 .ts-app .ts-run-select { margin: 10px 12px 0; max-width: calc(100% - 24px); padding: 6px 7px; color: var(--ts-ink); background: var(--ts-soft); border: .5px solid var(--ts-border); border-radius: 6px; font-size: 11px; }
 .ts-app .ts-snapshot { margin: 10px 12px 0; padding: 9px 10px; background: var(--ts-soft); border-radius: 8px; font-size: 11px; max-height: 150px; overflow: auto; flex-shrink: 0; }
 .ts-app .ts-snapshot summary { color: var(--ts-muted); cursor: pointer; }

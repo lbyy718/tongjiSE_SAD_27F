@@ -70,10 +70,10 @@ test('initial page has no session and does not create one or enable the run butt
   const html = renderToStaticMarkup(createElement(page.component));
   assert.match(html, /TraceSpace/);
   assert.match(html, /任务工作空间/);
-  assert.match(html, /不会发送消息/);
+  assert.match(html, /直接描述你的任务/);
   assert.match(html, /<style>/);
-  assert.match(html, /<button[^>]*disabled[^>]*>开始尝试<\/button>/);
-  assert.match(html, /让方案进入一次尝试/);
+  assert.match(html, /<button[^>]*disabled[^>]*>＋ 新对话<\/button>/);
+  assert.doesNotMatch(html, />开始尝试<|>保存方案组合<|收起文件区 ‹/);
 });
 
 function renderSession(patch = {}) {

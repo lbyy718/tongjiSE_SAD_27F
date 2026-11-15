@@ -147,6 +147,23 @@ function lease(returnedId = 'session-a') {
   return { opening, cancel, events, reference, signal, released: () => released };
 }
 
+test('failed plan binding retries the same session and keeps native input empty', async () => {
+  let creates = 0;
+  let bound = false;
+  const repo = seeded();
+  const controller = runController(repo, { async create() { creates++; return 'session-a'; } }, undefined, async (sessionId, versionId) => {
+    assert.equal(sessionId, 'session-a');
+    assert.equal(versionId, 'v1');
+    if (!bound) throw new Error('binding unavailable');
+  });
+  await assert.rejects(controller.start('v1'), /binding unavailable/);
+  assert.equal(controller.pending, true);
+  assert.equal(repo.read().runs.length, 0);
+  bound = true;
+  const result = await controller.start();
+  assert.equal(creates, 1);
+  assert.equal(result.data.runs[0].contextPrepared, true);
+});
 test('a ready lease delivers the correct reference and releases exactly once', async () => {
   const item = lease();
   item.opening.resolve();

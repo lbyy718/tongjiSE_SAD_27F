@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RunConversation, statusLabel } from './Conversation';
 import { FileBrowser, type FilePreview } from './FileBrowser';
 import { ProjectCanvas, type ProjectApi } from './ProjectCanvas';
@@ -50,6 +50,7 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
   const [error, setError] = useState(initial.error);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const bootstrap = useRef<{ workspaceId: string; sessionId: string } | undefined>(undefined);
   const selectedWorkspace = workspaces.find((item) => item.workspaceId === workspaceId) ?? workspaces[0];
   const active = data?.runs.find((run) => run.id === activeId);
   const snapshot = data?.versions.find((version) => version.id === active?.versionId);
@@ -57,6 +58,7 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
   const objects = useProject(host?.projectApi, fileSession, setError);
   const objectPlan = objects.plan;
   const selectedPaths = objectPlan?.members.map((member) => objects.project.blocks.find((block) => block.id === member.blockId)?.versions.find((version) => version.id === member.versionId)?.path).filter((path): path is string => !!path) ?? [];
+  const task = objects.project.sessions?.find((item) => item.sessionId === active?.sessionId);
   const runId = active?.id;
   const observe = useCallback((sessionId: string, status: SessionStatus) => {
     if (!runId) return;
@@ -77,19 +79,29 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
     catch { setError('草稿保存失败，请保存方案版本后再离开页面。'); }
   }, [draft, workspaceId, !!host, !!data]);
 
-  async function save() {
-    if (!objectPlan) return;
-    try { await objects.execute({ type: 'plan.save', planId: objectPlan.id }); setError(''); }
-    catch (cause) { setError(friendly(cause)); }
-  }
   async function start() {
-    if (!host || busy || objects.busy || !data || (!host.runs.pending && (!objectPlan?.members.length || !selectedWorkspace))) return;
+    if (!host || busy || objects.busy || !data || (!host.runs.pending && !selectedWorkspace)) return;
     setError(''); setBusy(true);
     try {
       let version: Version | undefined;
-      if (!host.runs.pending && objectPlan) {
-        const project = await objects.execute({ type: 'plan.save', planId: objectPlan.id });
-        const plan = project.plans.find((item) => item.id === objectPlan.id)!;
+      let existingSessionId: string | undefined;
+      if (!host.runs.pending) {
+        if (!host.projectApi || !selectedWorkspace) throw new Error('工作区业务服务尚未连接。');
+        let identity = fileSession;
+        if (!identity) {
+          if (bootstrap.current?.workspaceId !== selectedWorkspace.workspaceId) bootstrap.current = { workspaceId: selectedWorkspace.workspaceId, sessionId: await host.sessions.create({ workspaceId: selectedWorkspace.workspaceId, cwd: selectedWorkspace.path }) };
+          identity = bootstrap.current.sessionId;
+          existingSessionId = identity;
+        }
+        let result = await host.projectApi.read(identity);
+        let planId = result.project.plans.find((item) => item.id === objectPlan?.id)?.id ?? result.project.plans.at(-1)?.id;
+        if (!planId) {
+          result = await host.projectApi.command(identity, { type: 'plan.create', title: `对话任务 ${new Date().toLocaleString('zh-CN')}` }, result.project.revision);
+          planId = result.project.plans.at(-1)!.id;
+        }
+        const { project } = await host.projectApi.command(identity, { type: 'plan.save', planId }, result.project.revision);
+        objects.setPlanId(planId);
+        const plan = project.plans.find((item) => item.id === planId)!;
         const fixed = plan.versions.at(-1)!;
         const executionContext = planContext(project, plan.id, fixed.id);
         if (executionContext.length > 160000) throw new Error('方案固定内容过大，请减少本次输入；首版不自动发送大体积材料。');
@@ -98,7 +110,8 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
         if (!existing) { const item = version; setData(repo.update((current) => ({ ...current, versions: [...current.versions, item] }))); }
       }
       const workspace = selectedWorkspace && { workspaceId: selectedWorkspace.workspaceId, cwd: selectedWorkspace.path };
-      const next = await host.runs.start(version?.id, workspace);
+      const next = await host.runs.start(version?.id, workspace, existingSessionId);
+      bootstrap.current = undefined;
       setData(next.data); setActiveId(next.runId); setError(next.warning); setTab('工作空间');
     } catch (cause) { setError(friendly(cause)); }
     finally { setBusy(false); }
@@ -150,19 +163,16 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
         {!workspaces.length && <option value="">{host ? '等待宿主工作区' : '网页预览'}</option>}
         {workspaces.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.title}</option>)}
       </select></label>
-      <div className="ts-header-actions"><span className="ts-save-state">{objects.busy ? '正在保存对象…' : `项目修订 ${objects.project.revision}`}</span>
-        <button className="ts-button" onClick={() => void save()} disabled={!objectPlan || objects.busy || busy}>保存方案组合</button>
-        <button className="ts-button ts-primary" onClick={() => void start()} disabled={!data || !host || busy || objects.busy || (!host.runs.pending && (!objectPlan?.members.length || !selectedWorkspace))}>{busy ? '正在准备…' : host?.runs.pending ? '重试保存尝试' : '开始尝试'}</button>
-      </div>
+      <div className="ts-header-actions"><span className="ts-save-state">{objects.busy ? '正在保存…' : `项目修订 ${objects.project.revision}`}</span></div>
     </header>
     <nav className="ts-tabs" aria-label="TraceSpace 功能">{tabs.map((item) => <button key={item} className={tab === item ? 'ts-tab ts-selected' : 'ts-tab'} aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}{item === '运行记录' && !!data?.runs.length && <span>{data.runs.length}</span>}</button>)}
       <button className="ts-settings-button" aria-expanded={settings} onClick={() => setSettings((value) => !value)}>项目设置</button>
     </nav>
     {error && <p className="ts-error ts-banner" role="alert">{error}</p>}
     {settings && <section className="ts-settings"><strong>当前工作区</strong><p>{selectedWorkspace?.path ?? '请在 DSH 中添加工作区。'}</p><p>模型、凭据与工具权限沿用 DSH。方案和运行记录保存在本机。</p><button className="ts-button" onClick={() => setSettings(false)}>收起</button></section>}
-    {snapshot && <div className="ts-draft-notice">右侧会话使用其创建时固定的输入；中央对象与方案可继续编辑，旧对象版本和组合保持可查。</div>}
+    {snapshot && <div className="ts-draft-notice">每轮对话开始前自动保存关联方案；探索中可继续补充材料，历史轮次保留原输入。</div>}
     {!data ? <div className="ts-placeholder">本地记录未加载，编辑与开始尝试已停用。</div> : <ResizablePanels
-      files={tab === '工作空间' && filesOpen ? <aside className="ts-files" aria-label="项目文件"><FileBrowser key={selectedWorkspace?.workspaceId ?? 'preview'} files={host?.files} seat={host?.seat} sessionId={fileSession} current={preview?.path} onPreview={(file) => { setPreview(file); setView('file'); }} onReference={reference} references={selectedPaths} onRemove={removeReferences} /><button className="ts-collapse-files" onClick={() => setFilesOpen(false)}>收起文件区 ‹</button></aside> : undefined}
+      files={tab === '工作空间' && filesOpen ? <aside className="ts-files" aria-label="项目文件"><FileBrowser key={selectedWorkspace?.workspaceId ?? 'preview'} files={host?.files} seat={host?.seat} sessionId={fileSession} current={preview?.path} onPreview={(file) => { setPreview(file); setView('file'); }} onReference={reference} references={selectedPaths} onRemove={removeReferences} onCollapse={() => setFilesOpen(false)} /></aside> : undefined}
       content={<section className="ts-content" aria-label={tab}>
         {tab === '工作空间' ? <>
           <div className="ts-content-toolbar"><div className="ts-view-switch">{!filesOpen && <button className="ts-button" onClick={() => setFilesOpen(true)}>显示文件</button>}<button aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}>画布</button><button aria-pressed={view === 'file'} onClick={() => setView('file')}>文件预览</button></div><span className="ts-note">对象版本与方案组合分别保存</span></div>
@@ -175,8 +185,8 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
           {tab === '协作' && <div className="ts-placeholder"><span>♧</span><h2>围绕固定方案接续工作</h2><p>团队分享、评论与发布待接入共享服务。</p><p>当前方案与运行记录保存在本机。</p></div>}
         </div>}
       </section>}
-      chat={<aside className="ts-chat" aria-label="DSH 原生对话"><div className="ts-pane-heading"><strong>当前尝试</strong>{!!data.runs.length && <select className="ts-run-select" aria-label="当前尝试" value={activeId ?? ''} onChange={(event) => chooseRun(event.target.value)}>{[...data.runs].filter((run) => (run.workspaceId ? run.workspaceId === selectedWorkspace?.workspaceId : !selectedWorkspace || selectedWorkspace.sessionIds.includes(run.sessionId)) || run.id === activeId).reverse().map((run) => <option key={run.id} value={run.id}>{data.versions.find((item) => item.id === run.versionId)?.title} · v{versionIndex(run.versionId)} · {date(run.createdAt)}</option>)}</select>}</div>
-        {host && active && snapshot ? <><details className="ts-snapshot"><summary>尝试详情 · v{versionIndex(snapshot.id)}</summary><p>{snapshot.goal}</p>{snapshot.context && <pre>{snapshot.context}</pre>}<p>{date(active.createdAt)}</p><p className="ts-note">会话 ID：{active.sessionId}</p>{host.openNative && <button className="ts-button" onClick={() => host.openNative?.(active.sessionId)}>在 DSH 中打开</button>} <button className="ts-button" onClick={() => setRetry((value) => value + 1)}>重新连接对话</button></details><RunConversation key={`${active.sessionId}:${retry}`} sessions={host.sessions} seat={host.seat} sessionId={active.sessionId} bridge={{ context: formatContext(snapshot), observe, prepare: active.contextPrepared === false, prepared }} /></> : <div className="ts-chat-empty"><div className="ts-chat-orbit"><img src={brandIcon} alt="" width={62} height={62} /></div><h2>让方案进入一次尝试</h2><p>添加材料和要求后，点击“开始尝试”。系统会保存方案并准备原生会话草稿。</p><small>准备草稿不会发送消息；检查后由你发送。</small>{!host && <p className="ts-note">当前为独立网页预览，请在 DSH 内使用会话。</p>}</div>}
+      chat={<aside className="ts-chat" aria-label="DSH 原生对话"><div className="ts-pane-heading"><strong>当前尝试</strong><button className="ts-button" onClick={() => void start()} disabled={!host || busy || objects.busy || (!host.runs.pending && !selectedWorkspace)}>{busy ? '准备中…' : host?.runs.pending ? '重试保存' : '＋ 新对话'}</button>{!!data.runs.length && <select className="ts-run-select" aria-label="当前尝试" value={activeId ?? ''} onChange={(event) => chooseRun(event.target.value)}>{[...data.runs].filter((run) => (run.workspaceId ? run.workspaceId === selectedWorkspace?.workspaceId : !selectedWorkspace || selectedWorkspace.sessionIds.includes(run.sessionId)) || run.id === activeId).reverse().map((run) => <option key={run.id} value={run.id}>{data.versions.find((item) => item.id === run.versionId)?.title} · v{versionIndex(run.versionId)} · {date(run.createdAt)}</option>)}</select>}</div>
+        {host && active && snapshot ? <><details className="ts-snapshot"><summary>尝试详情 · v{versionIndex(snapshot.id)}</summary><p>{snapshot.goal}</p>{snapshot.context && <pre>{snapshot.context}</pre>}<p>{date(active.createdAt)}</p><p className="ts-note">会话 ID：{active.sessionId}</p>{task && <><p>{task.turns.length} 轮固定输入 · {task.events.length} 条宿主事件</p>{!!task.accesses?.length && <details><summary>实际文件访问（{task.accesses.length}）</summary><ul>{task.accesses.map((access) => <li key={access.callId}>{access.kind} · {access.tool}<pre>{access.paths.join('\n')}</pre></li>)}</ul></details>}{task.messages.map((message) => <div key={message.id}><strong>原始要求</strong><pre>{message.text}</pre></div>)}{task.error && <p role="alert" className="ts-error">{task.error}</p>}<ul>{task.events.filter((event) => event.tool || event.type === 'turn/end').slice(-12).map((event) => <li key={event.seq}>#{event.seq} · {event.tool ?? `第 ${event.turn} 轮`} · {event.status ?? event.type}</li>)}</ul></>}{host.openNative && <button className="ts-button" onClick={() => host.openNative?.(active.sessionId)}>在 DSH 中打开</button>} <button className="ts-button" onClick={() => setRetry((value) => value + 1)}>重新连接对话</button></details><RunConversation key={`${active.sessionId}:${retry}`} sessions={host.sessions} seat={host.seat} sessionId={active.sessionId} bridge={{ context: formatContext(snapshot), observe, prepare: active.contextPrepared === false, prepared }} /></> : <div className="ts-chat-empty"><div className="ts-chat-orbit"><img src={brandIcon} alt="" width={62} height={62} /></div><h2>直接描述你的任务</h2><p>点击右上角“新对话”，让 AI 搜索工作区、组织材料并完成任务；也可以先在画布准备内容。</p><small>当前方案会自动保存，任务材料可随探索补充。</small>{!host && <p className="ts-note">当前为独立网页预览，请在 DSH 内使用会话。</p>}</div>}
       </aside>} /> }
   </div>;
 }
