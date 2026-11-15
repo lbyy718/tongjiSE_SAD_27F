@@ -11,12 +11,24 @@ const { outputFiles: [bundle] } = await build({
     export * from './src/client/run-controller.ts';
     export * from './src/client/session-lease.ts';
     export * from './src/client/materials.ts';
+    export * from './src/client/canvas-viewport.ts';
   ` },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { workspaceRepo, saveVersion, addRun, observeSession, formatContext, STORAGE_KEY, runController, retainRunSession, materialPaths, materialNotes, materialContext } =
+const { workspaceRepo, saveVersion, addRun, observeSession, formatContext, STORAGE_KEY, runController, retainRunSession, materialPaths, materialNotes, materialContext, zoomAt, fitViewport } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
 
+test('canvas zoom preserves cursor anchor and fit includes all content', () => {
+  const before = { x: 40, y: -20, zoom: 1 };
+  const after = zoomAt(before, 1.8, 200, 120);
+  assert.equal((200 - before.x) / before.zoom, (200 - after.x) / after.zoom);
+  assert.equal((120 - before.y) / before.zoom, (120 - after.y) / after.zoom);
+  assert.equal(zoomAt(before, 20, 0, 0).zoom, 2.5);
+  assert.equal(zoomAt(before, 0, 0, 0).zoom, .2);
+  const fitted = fitViewport([{ x: 60, y: 60 }, { x: 580, y: 60 }], 500, 400);
+  assert.ok(fitted.x + 60 * fitted.zoom >= 0);
+  assert.ok(fitted.x + 800 * fitted.zoom <= 500);
+});
 const at = '2026-11-09T12:00:00.000Z';
 const draft = { title: 'Plan A', goal: 'Goal A', context: 'A reference' };
 const run = { id: 'run-a', versionId: 'v1', sessionId: 'session-a', createdAt: at };

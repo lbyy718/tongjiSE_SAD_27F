@@ -13,11 +13,11 @@ const script = await readFile(new URL('lib/client.js', root), 'utf8');
 const slot = 'tracespace.session';
 const unexpected = () => assert.fail('unexpected host operation');
 
-function load() {
+function load(storage = { getItem: () => null, setItem: unexpected }) {
   const rows = [];
   vm.runInNewContext(script, { window: {
     __ModuleLoader__: { load: (row) => rows.push(row) },
-    localStorage: { getItem: () => null, setItem: unexpected },
+    localStorage: storage,
   } });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].id, pkg.name);
@@ -63,6 +63,21 @@ test('main and sidebar share a panel id; conversation is a session-scoped child'
   assert.equal(sidebar.name, 'sidebar.panellist');
   assert.equal(sidebar.id, page.key);
   assert.equal(sidebar.label, 'TraceSpace');
+});
+
+test('native session return action navigates only on explicit click', () => {
+  const data = { schema: 1, versions: [{ id: 'version-a', title: 'A', goal: 'Task', context: '', savedAt: '2026-11-15T00:00:00.000Z' }], runs: [{ id: 'run-a', versionId: 'version-a', sessionId: 'session-a', createdAt: '2026-11-15T00:00:00.000Z', observations: [] }] };
+  const { plugin } = load({ getItem: () => JSON.stringify(data), setItem: unexpected });
+  const entries = [];
+  let navigations = 0;
+  plugin.apply({ sessions: { create: unexpected, retain: unexpected, list: { subscribe: unexpected } }, layout: { selectPanel: () => { navigations++; } }, slots: { inject(_name, setup) { setup(); }, register(options, component) { entries.push({ options, component }); } } });
+  const action = entries.find((entry) => entry.options.id === 'tracespace.return').component;
+  const element = action({ sessionId: 'session-a' });
+  assert.equal(navigations, 0);
+  assert.equal(element.props.children, '在 TraceSpace 中打开');
+  element.props.onClick();
+  assert.equal(navigations, 1);
+  assert.equal(action({ sessionId: 'ordinary' }), null);
 });
 
 test('initial page has no session and does not create one or enable the run button', () => {
