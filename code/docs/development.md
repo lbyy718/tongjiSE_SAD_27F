@@ -9,7 +9,12 @@ TraceSpace 在 DSH 主区域打开，保留宿主侧栏。左侧浏览项目文�
 ```text
 code/
 ├── src/
-│   ├── index.ts                 # 宿主 Remote 服务与 AI 业务工具
+│   ├── index.ts                 # 宿主插件装配入口
+│   ├── project-api.ts           # GUI／宿主共用请求和接口
+│   ├── host/
+│   │   ├── project-service.ts   # 会话目录、Remote 服务与请求处理
+│   │   ├── import-files.ts      # 文件导入与原子批量业务
+│   │   └── workspace-tool.ts    # AI 业务工具注册与调用契约
 │   ├── domain.ts                # 对象版本、方案组合、引用与变更规则
 │   ├── project-store.ts         # 项目文件快照与原子持久化
 │   ├── session-bridge.ts        # 请求前保存、原始要求与文件访问来源
@@ -19,7 +24,15 @@ code/
 │       ├── host-contract.ts     # 会话、工作区、文件与插槽适配
 │       ├── FileBrowser.tsx       # 原生文件树与真实文本预览
 │       ├── App.tsx              # 正式页面和预览共用的 React 组件
-│       ├── ProjectCanvas.tsx    # 对象卡片、关系、版本切换及派生
+│       ├── ProjectCanvas.tsx    # 方案栏、选择和业务操作协调
+│       ├── canvas/
+│       │   ├── CanvasObjects.tsx       # 节点和关系线绘制
+│       │   ├── useCanvasInteraction.ts # 拖动、缩放、平移和拉线
+│       │   ├── ObjectDetails.tsx       # 对象直接编辑、用途和复用
+│       │   ├── ObjectDialog.tsx        # 新建／展开编辑与焦点管理
+│       │   ├── RelationEditor.tsx      # 关系名称、说明和确认
+│       │   ├── ObjectLibrary.tsx       # 使用已有对象
+│       │   └── PlanHistory.tsx         # 只读快照与派生
 │       ├── useProject.ts        # 项目服务读写与跨入口刷新
 │       ├── RenderedFile.tsx     # 宿主 Markdown/公式/高亮及隔离 Mermaid
 │       ├── Conversation.tsx     # 嵌入宿主原生会话与草稿插入
