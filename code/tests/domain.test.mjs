@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { outputFiles: [bundle] } = await build({ absWorkingDir: root, stdin: { resolveDir: root, contents: "export * from './src/domain.ts'; export * from './src/project-store.ts'; export * from './src/session-bridge.ts';" }, bundle: true, platform: 'node', format: 'esm', write: false });
-const { emptyProject, applyCommand, planContext, readProject, changeProject, changeProjectBatch, importFile, bindSession, prepareTurn, recordEvent } = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
+const { emptyProject, applyCommand, planContext, readProject, changeProject, changeProjectBatch, importFile, bindSession, stageSession, prepareTurn, recordEvent } = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
 const act = (state, command) => applyCommand(state, command, state.revision, 'user');
 function seeded() {
   let state = act(emptyProject(), { type: 'plan.create', title: 'A' });
@@ -14,6 +14,28 @@ function seeded() {
   state = act(state, { type: 'block.create', planId, kind: 'material', title: '访谈', content: '原材料' });
   return { state, planId, blockId: state.blocks[0].id };
 }
+test('a staged conversation creates its plan only at the first fixed turn', async () => {
+  const cwd = await mkdtemp(join(root, '../tmp/staged-conversation-'));
+  try {
+    const staged = await stageSession(cwd, 'draft-a');
+    assert.equal(staged.plans.length, 0);
+    assert.equal(staged.sessions?.length ?? 0, 0);
+    assert.equal((await stageSession(cwd, 'draft-a')).revision, staged.revision);
+    const project = await prepareTurn(cwd, 'draft-a', 0, [{ id: 'message-a', text: '整理当前课程需求', at: '2026-11-15T00:00:00.000Z' }]);
+    assert.equal(project.plans.length, 1);
+    assert.equal(project.plans[0].title, '整理当前课程需求');
+    assert.equal(project.pendingSessions.length, 0);
+    assert.equal(project.sessions[0].turns.length, 1);
+    const repeated = await prepareTurn(cwd, 'draft-a', 0, [{ id: 'message-a', text: '整理当前课程需求', at: '2026-11-15T00:00:00.000Z' }]);
+    assert.equal(repeated.revision, project.revision);
+    assert.equal(repeated.plans.length, 1);
+  } finally {
+    await unlink(join(cwd, '.tracespace/workspace.json'));
+    await rmdir(join(cwd, '.tracespace'));
+    await rmdir(cwd);
+  }
+});
+
 test('object edits preserve old object and plan versions', () => {
   let { state, planId, blockId } = seeded();
   state = act(state, { type: 'plan.save', planId });

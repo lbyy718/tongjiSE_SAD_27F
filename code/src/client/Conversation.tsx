@@ -51,8 +51,12 @@ export function SessionSeat({ sessionId, useSession, useSessionStatus, useInput,
     }
   }
 
+  useEffect(() => {
+    bridge.registerContextAction?.(!unavailable && snapshot.openState === 'open' && bridge.context ? insertContext : undefined);
+    return () => bridge.registerContextAction?.(undefined);
+  }, [bridge.registerContextAction, bridge.context, unavailable, snapshot.openState, inputActions]);
+
   return <>
-    <details className="ts-context-tools"><summary>{snapshot.openState === 'loading' ? '连接中' : statusLabel[status]} · 上下文操作</summary><button className="ts-button" type="button" onClick={insertContext} disabled={unavailable || snapshot.openState !== 'open'}>补充方案上下文到草稿</button></details>
     {note && <p className="ts-note" role="status">{note}</p>}
     {unavailable ? <p className="ts-empty" role="alert">DSH 会话已删除或连接异常。历史映射保留，不会自动替换会话。</p> :
       <div className="ts-native-chat">

@@ -87,7 +87,9 @@ test('initial page has no session and does not create one or enable the run butt
   assert.match(html, /任务工作空间/);
   assert.match(html, /直接描述你的任务/);
   assert.match(html, /<style>/);
-  assert.match(html, /<button[^>]*disabled[^>]*>＋ 新对话<\/button>/);
+  assert.match(html, /<button[^>]*aria-label="新对话"[^>]*disabled/);
+  assert.match(html, /aria-label="展开导航"/);
+  assert.doesNotMatch(html, /class="ts-tabs"|项目修订|当前尝试/);
   assert.doesNotMatch(html, />开始尝试<|>保存方案组合<|收起文件区 ‹/);
 });
 
@@ -111,7 +113,7 @@ function renderSession(patch = {}) {
 test('session child requests the embedded DSH factory and ignores another session’s status', () => {
   const { html, calls } = renderSession();
   assert.deepEqual(calls, [['conversation.content', { variant: 'embedded', phase: 'active', hero: false }]]);
-  assert.match(html, /空白会话/);
+  assert.doesNotMatch(html, /空白会话|上下文操作/);
   assert.doesNotMatch(html, /等待人工操作/);
   assert.match(html, /DSH 原生对话组件不可用/);
 });
@@ -120,7 +122,7 @@ test('removed session disables context insertion and does not mount a substitute
   const { html, calls } = renderSession({ removed: true });
   assert.deepEqual(calls, []);
   assert.match(html, /不会自动替换会话/);
-  assert.match(html, /<button[^>]*disabled[^>]*>补充方案上下文到草稿<\/button>/);
+  assert.doesNotMatch(html, /补充方案上下文到草稿/);
 });
 
 test('manifest exports, host entry and bundle patch are present', async () => {

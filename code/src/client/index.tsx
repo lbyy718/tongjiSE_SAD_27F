@@ -31,6 +31,7 @@ export function apply(ctx: HostContext): void {
   const projectApi: ProjectApi = {
     read: (sessionId) => exchange({ sessionId, action: 'read' }),
     bind: (sessionId, planId) => exchange({ sessionId, action: 'bind', planId }),
+    stage: (sessionId, planId) => exchange({ sessionId, action: 'stage', planId }),
     command: (sessionId: string, command: Command, revision: number) => exchange({ sessionId, action: 'command', command, revision }),
     import: (sessionId, planId, paths, revision) => exchange({ sessionId, action: 'import', planId, paths, revision }),
   };

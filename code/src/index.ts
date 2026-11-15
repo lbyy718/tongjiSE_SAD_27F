@@ -4,14 +4,14 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { projectRemote } from './remote';
 import { changeProject, importFile, readProject, updateProject } from './project-store';
 import { applyCommand, MEMBER_ROLES, type MemberRole, type Command } from './domain';
-import { bindSession, cacheSessionProject, installSessionBridge } from './session-bridge';
+import { bindSession, cacheSessionProject, installSessionBridge, stageSession } from './session-bridge';
 
 export const name = 'tracespace';
 export const inject = ['typert', 'tools', 'sessions', 'sessionPersistence', 'systemPrompt'];
 import type {} from '@deepseek-ai/dsh-typert-registry';
 import type {} from '@deepseek-ai/dsh-session-persistence';
 type Host = Context;
-interface Request { sessionId: string; action: 'read' | 'command' | 'import' | 'bind'; revision?: number; command?: Command; planId?: string; paths?: string[]; role?: MemberRole }
+interface Request { sessionId: string; action: 'read' | 'command' | 'import' | 'bind' | 'stage'; revision?: number; command?: Command; planId?: string; paths?: string[]; role?: MemberRole }
 
 async function exchange(ctx: Host, request: Request, author: 'user' | 'ai') {
   if (!request || typeof request.sessionId !== 'string') throw new Error('缺少会话身份。');
@@ -51,6 +51,8 @@ async function exchange(ctx: Host, request: Request, author: 'user' | 'ai') {
       }
       return next;
     });
+  } else if (request.action === 'stage' && author === 'user') {
+    project = await stageSession(cwd, request.sessionId, request.planId);
   } else if (request.action === 'bind' && author === 'user') {
     if (!request.planId) throw new Error('缺少关联方案。');
     project = await bindSession(cwd, request.sessionId, request.planId);

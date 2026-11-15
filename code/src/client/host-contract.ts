@@ -43,6 +43,7 @@ export interface SessionSeatProps {
     observe: (sessionId: string, status: import('./workspace').SessionStatus) => void;
     prepare?: boolean;
     prepared?: () => void;
+    registerContextAction?: (action: (() => void) | undefined) => void;
   };
 }
 
