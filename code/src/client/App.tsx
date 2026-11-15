@@ -1,30 +1,62 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RunConversation, statusLabel } from './Conversation';
-import type { HostSessions, MainSeatProps } from './host-contract';
+import { FileBrowser, type FilePreview } from './FileBrowser';
+import { ProjectCanvas, type ProjectApi } from './ProjectCanvas';
+import { RenderedFile } from './RenderedFile';
+import { useProject } from './useProject';
+import { planContext } from '../domain';
+import { ResizablePanels } from './ResizablePanels';
+import type { HostSessions, HostWorkspace, MainSeatProps, WorkspaceFiles, WorkspaceSource } from './host-contract';
 import type { RunController } from './run-controller';
-import { EMPTY_DRAFT, FIELD_LIMIT, formatContext, normalizeDraft, observeSession, sameDraft, saveVersion, type Draft, type SessionStatus, type Workspace, type WorkspaceRepo } from './workspace';
+import { EMPTY_DRAFT, FIELD_LIMIT, formatContext, observeSession, type Draft, type SessionStatus, type Version, type Workspace, type WorkspaceRepo } from './workspace';
 import styles from './styles.css?inline';
+import brandIcon from './assets/tracespace-icon.png';
 
-interface HostProps { sessions: HostSessions; seat: MainSeatProps; runs: RunController }
+interface HostProps { sessions: HostSessions; seat: MainSeatProps; runs: RunController; projectApi?: ProjectApi; workspaces?: WorkspaceSource; files?: WorkspaceFiles; openNative?: (sessionId: string) => void; toggleSidebar?: () => void; returns?: { getRunId(): string | undefined; subscribe(listener: () => void): () => void } }
+const tabs = ['工作空间', '运行记录', '方案比较', '历史与来源', '协作'] as const;
+type Tab = typeof tabs[number];
 const friendly = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
 const date = (value: string) => new Date(value).toLocaleString('zh-CN');
+const DRAFT_KEY = 'dsh-tracespace.draft.v1';
+
+function restoreDraft(fallback: Draft, enabled: boolean): { draft: Draft; workspaceId: string } {
+  if (enabled) {
+    try {
+      const value = JSON.parse(window.localStorage.getItem(DRAFT_KEY) ?? 'null');
+      if (value && (Object.keys(FIELD_LIMIT) as (keyof Draft)[]).every((key) => typeof value.draft?.[key] === 'string' && value.draft[key].length <= FIELD_LIMIT[key])) {
+        return { draft: value.draft, workspaceId: typeof value.workspaceId === 'string' ? value.workspaceId : '' };
+      }
+    } catch { /* Existing saved versions remain available. */ }
+  }
+  return { draft: fallback, workspaceId: '' };
+}
 
 export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
   const [initial] = useState(() => {
     try { return { data: repo.read(), error: '' }; }
     catch (error) { return { data: undefined, error: friendly(error) }; }
   });
+  const [restored] = useState(() => restoreDraft(initial.data?.versions.at(-1) ?? EMPTY_DRAFT, !!host));
   const [data, setData] = useState<Workspace | undefined>(initial.data);
-  const [draft, setDraft] = useState<Draft>(initial.data?.versions.at(-1) ?? EMPTY_DRAFT);
+  const [draft, setDraft] = useState<Draft>(restored.draft);
+  const [workspaceId, setWorkspaceId] = useState(restored.workspaceId);
+  const [workspaces, setWorkspaces] = useState<readonly HostWorkspace[]>(() => host?.workspaces?.getSnapshot().items ?? []);
   const [activeId, setActiveId] = useState(initial.data?.runs.at(-1)?.id);
+  const [tab, setTab] = useState<Tab>('工作空间');
+  const [view, setView] = useState<'canvas' | 'file'>('canvas');
+  const [preview, setPreview] = useState<FilePreview>();
+  const [filesOpen, setFilesOpen] = useState(true);
+  const [settings, setSettings] = useState(false);
   const [error, setError] = useState(initial.error);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
-  const latest = data?.versions.at(-1);
+  const selectedWorkspace = workspaces.find((item) => item.workspaceId === workspaceId) ?? workspaces[0];
   const active = data?.runs.find((run) => run.id === activeId);
   const snapshot = data?.versions.find((version) => version.id === active?.versionId);
-  const saved = latest && sameDraft(latest, normalizeDraft(draft));
-  const valid = draft.title.trim() !== '' && draft.goal.trim() !== '';
+  const fileSession = active && selectedWorkspace?.sessionIds.includes(active.sessionId) ? active.sessionId : selectedWorkspace?.sessionIds[0];
+  const objects = useProject(host?.projectApi, fileSession, setError);
+  const objectPlan = objects.plan;
+  const selectedPaths = objectPlan?.members.map((member) => objects.project.blocks.find((block) => block.id === member.blockId)?.versions.find((version) => version.id === member.versionId)?.path).filter((path): path is string => !!path) ?? [];
   const runId = active?.id;
   const observe = useCallback((sessionId: string, status: SessionStatus) => {
     if (!runId) return;
@@ -32,96 +64,119 @@ export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
     catch (cause) { setError(friendly(cause)); }
   }, [repo, runId]);
 
-  function save() {
-    setError('');
-    try {
-      const next = repo.update((current) => saveVersion(current, draft, crypto.randomUUID(), new Date().toISOString()));
-      setData(next);
-      setDraft(next.versions.at(-1)!);
-    } catch (cause) { setError(friendly(cause)); }
-  }
+  useEffect(() => {
+    const source = host?.workspaces;
+    if (!source) return;
+    const sync = () => setWorkspaces(source.getSnapshot().items);
+    sync();
+    return source.subscribe(sync);
+  }, [host?.workspaces]);
+  useEffect(() => {
+    if (!host || !data) return;
+    try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, workspaceId })); }
+    catch { setError('草稿保存失败，请保存方案版本后再离开页面。'); }
+  }, [draft, workspaceId, !!host, !!data]);
 
+  async function save() {
+    if (!objectPlan) return;
+    try { await objects.execute({ type: 'plan.save', planId: objectPlan.id }); setError(''); }
+    catch (cause) { setError(friendly(cause)); }
+  }
   async function start() {
-    if (!host || busy || (!host.runs.pending && !saved)) return;
-    setError('');
-    setBusy(true);
+    if (!host || busy || objects.busy || !data || (!host.runs.pending && (!objectPlan?.members.length || !selectedWorkspace))) return;
+    setError(''); setBusy(true);
     try {
-      const next = await host.runs.start(latest?.id);
-      setData(next.data);
-      setActiveId(next.runId);
+      let version: Version | undefined;
+      if (!host.runs.pending && objectPlan) {
+        const project = await objects.execute({ type: 'plan.save', planId: objectPlan.id });
+        const plan = project.plans.find((item) => item.id === objectPlan.id)!;
+        const fixed = plan.versions.at(-1)!;
+        const executionContext = planContext(project, plan.id, fixed.id);
+        if (executionContext.length > 160000) throw new Error('方案固定内容过大，请减少本次输入；首版不自动发送大体积材料。');
+        const existing = repo.read().versions.find((item) => item.planVersionId === fixed.id);
+        version = existing ?? { id: crypto.randomUUID(), savedAt: new Date().toISOString(), title: plan.title.slice(0, FIELD_LIMIT.title), goal: '使用固定对象版本与关系执行任务', context: `${fixed.members.length} 个固定对象 · ${fixed.relations.length} 条关系`, planId: plan.id, planVersionId: fixed.id, executionContext };
+        if (!existing) { const item = version; setData(repo.update((current) => ({ ...current, versions: [...current.versions, item] }))); }
+      }
+      const workspace = selectedWorkspace && { workspaceId: selectedWorkspace.workspaceId, cwd: selectedWorkspace.path };
+      const next = await host.runs.start(version?.id, workspace);
+      setData(next.data); setActiveId(next.runId); setError(next.warning); setTab('工作空间');
     } catch (cause) { setError(friendly(cause)); }
     finally { setBusy(false); }
   }
-
-  function edit(field: keyof Draft, value: string) {
-    setDraft((current) => ({ ...current, [field]: value }));
+  function reference(paths: readonly string[]) {
+    void objects.importPaths(paths).then(() => setError('')).catch((cause: unknown) => setError(friendly(cause)));
   }
+  function removeReferences(paths: readonly string[]) {
+    if (!objectPlan) return;
+    const blockIds = objectPlan.members.filter((member) => {
+      const version = objects.project.blocks.find((block) => block.id === member.blockId)?.versions.find((item) => item.id === member.versionId);
+      return !!version?.path && paths.includes(version.path);
+    }).map((item) => item.blockId);
+    void objects.execute({ type: 'member.remove', planId: objectPlan.id, blockIds }).catch((cause: unknown) => setError(friendly(cause)));
+  }
+  function chooseRun(id: string) {
+    const current = repo.read();
+    const run = current.runs.find((item) => item.id === id);
+    const version = current.versions.find((item) => item.id === run?.versionId);
+    if (!run || !version) return;
+    setData(current); setActiveId(id); setDraft(version); if (version.planId) objects.setPlanId(version.planId); setWorkspaceId(run.workspaceId ?? workspaces.find((item) => item.sessionIds.includes(run.sessionId))?.workspaceId ?? workspaceId); setTab('工作空间');
+  }
+  useEffect(() => {
+    const returns = host?.returns;
+    if (!returns) return;
+    const sync = () => { const id = returns.getRunId(); if (id) chooseRun(id); };
+    sync();
+    return returns.subscribe(sync);
+  }, [host?.returns, workspaces]);
+  const prepared = useCallback(() => {
+    if (!runId) return;
+    try { setData(repo.update((current) => ({ ...current, runs: current.runs.map((run) => run.id === runId ? { ...run, contextPrepared: true } : run) }))); }
+    catch (cause) { setError(friendly(cause)); }
+  }, [repo, runId]);
+  function openVersion(version: Version) {
+    setDraft(version);
+    if (version.planId) objects.setPlanId(version.planId);
+    else setError('这是旧版表单快照，仅在历史中保留；对象方案请在画布中新建，不会把文件路径冒充内容快照。');
+    setTab('工作空间'); setView('canvas');
+  }
+  const versionIndex = (id: string) => (data?.versions.findIndex((version) => version.id === id) ?? -1) + 1;
 
   return <div className="ts-app" data-testid="tracespace-root">
     <style>{styles}</style>
     <header className="ts-header">
-      <div className="ts-brand"><span className="ts-logo" aria-hidden="true">◈</span> TraceSpace</div>
-      <span className="ts-tag">{host ? 'DSH 插件' : '网页预览 · 不连接 DSH'}</span>
+      {host?.toggleSidebar && <button className="ts-icon-button" aria-label="收起或展开 DSH 侧栏" title="收起或展开 DSH 侧栏" onClick={host.toggleSidebar}>☰</button>}
+      <div className="ts-brand"><img className="ts-logo" src={brandIcon} alt="" width={36} height={36} /><div>TraceSpace<small>任务工作空间</small></div></div>
+      <label className="ts-workspace-select"><span>工作区</span><select aria-label="DSH 工作区" value={selectedWorkspace?.workspaceId ?? ''} onChange={(event) => { setWorkspaceId(event.target.value); setPreview(undefined); }}>
+        {!workspaces.length && <option value="">{host ? '等待宿主工作区' : '网页预览'}</option>}
+        {workspaces.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.title}</option>)}
+      </select></label>
+      <div className="ts-header-actions"><span className="ts-save-state">{objects.busy ? '正在保存对象…' : `项目修订 ${objects.project.revision}`}</span>
+        <button className="ts-button" onClick={() => void save()} disabled={!objectPlan || objects.busy || busy}>保存方案组合</button>
+        <button className="ts-button ts-primary" onClick={() => void start()} disabled={!data || !host || busy || objects.busy || (!host.runs.pending && (!objectPlan?.members.length || !selectedWorkspace))}>{busy ? '正在准备…' : host?.runs.pending ? '重试保存尝试' : '开始尝试'}</button>
+      </div>
     </header>
-    <main className="ts-main">
-      <h1>任务工作空间</h1>
-      <p className="ts-note">保存方案快照，为每次运行绑定独立的 DSH 会话。创建运行和插入草稿都不会发送消息。</p>
-      {error && <p className="ts-error" role="alert">{error}</p>}
-      {!data ? <p>本地记录未加载，编辑与创建运行已停用。</p> : <div className="ts-grid">
-        <div className="ts-stack">
-          <section className="ts-card" aria-label="任务方案">
-            <h2>任务方案</h2>
-            <form onSubmit={(event) => { event.preventDefault(); save(); }}>
-              <label>方案名称<input required maxLength={FIELD_LIMIT.title} value={draft.title} onChange={(event) => edit('title', event.target.value)} /></label>
-              <label>任务目标<textarea required maxLength={FIELD_LIMIT.goal} rows={3} value={draft.goal} onChange={(event) => edit('goal', event.target.value)} /></label>
-              <label>参考上下文（可选）<textarea maxLength={FIELD_LIMIT.context} rows={4} value={draft.context} onChange={(event) => edit('context', event.target.value)} /></label>
-              <div className="ts-actions">
-                <button className="ts-button" type="submit" disabled={!valid || saved || busy}>保存方案版本</button>
-                <button className="ts-button ts-primary" type="button" onClick={() => void start()} disabled={!host || busy || (!host.runs.pending && !saved)}>
-                  {busy ? '正在创建…' : host?.runs.pending ? '重试保存运行' : '创建运行'}
-                </button>
-                <span className="ts-note">{saved ? '已保存' : '编辑未保存'}</span>
-              </div>
-            </form>
-            <p className="ts-note">{host ? '新会话使用 DSH 的默认工作目录。' : '预览中的方案仅存在内存；在 DSH 中才能创建运行。'}</p>
-            {!!data.versions.length && <details className="ts-details">
-              <summary>历史方案版本（{data.versions.length}）</summary>
-              <ul>{data.versions.map((version, index) => <li key={version.id}>v{index + 1} · {version.title} · {date(version.savedAt)}</li>).reverse()}</ul>
-            </details>}
-          </section>
-          <section className="ts-card" aria-label="运行记录">
-            <h2>运行记录</h2>
-            {!data.runs.length ? <p className="ts-note">还没有运行。先保存方案，再创建会话。</p> : <ul className="ts-runs">
-              {[...data.runs].reverse().map((run) => {
-                const index = data.versions.findIndex((version) => version.id === run.versionId);
-                const last = run.observations.at(-1);
-                return <li key={run.id}><button className="ts-button ts-run" type="button" aria-pressed={activeId === run.id} onClick={() => setActiveId(run.id)}>
-                  <strong>v{index + 1} · {data.versions[index]?.title}</strong><span>{date(run.createdAt)} · {last ? statusLabel[last.status] : '未观测'}</span>
-                </button></li>;
-              })}
-            </ul>}
-          </section>
-        </div>
-        <div className="ts-stack">
-          <section className="ts-card" aria-label="运行快照与状态">
-            <h2>运行快照</h2>
-            {snapshot && active ? <>
-              <h3>{snapshot.title}</h3><p className="ts-pre">{snapshot.goal}</p>
-              {snapshot.context && <details className="ts-details"><summary>参考上下文</summary><p className="ts-pre">{snapshot.context}</p></details>}
-              <details className="ts-details"><summary>DSH 状态记录（{active.observations.length}）</summary>
-                <p className="ts-note">只记录本页观察到的状态，不是完整的执行审计。</p>
-                <ol>{[...active.observations].reverse().map((entry, index) => <li key={index}>{date(entry.at)} · {statusLabel[entry.status]}</li>)}</ol>
-              </details>
-            </> : <p className="ts-note">选择一条运行可查看其固定版本，之后编辑方案不会改写这条记录。</p>}
-          </section>
-          <section className="ts-card ts-chat" aria-label="DSH 原生对话">
-            <div className="ts-chat-title"><h2>DSH 原生对话</h2>{host && active && <button className="ts-button" type="button" onClick={() => setRetry((n) => n + 1)}>重新连接</button>}</div>
-            {host && active && snapshot ? <RunConversation key={`${active.sessionId}:${retry}`} sessions={host.sessions} seat={host.seat}
-              sessionId={active.sessionId} bridge={{ context: formatContext(snapshot), observe }} /> :
-              <p className="ts-empty">{host ? '选择运行后，在这里继续对应会话。' : '请在真实 DSH 内使用原生对话；此页不模拟回复。'}</p>}
-          </section>
-        </div>
-      </div>}
-    </main>
+    <nav className="ts-tabs" aria-label="TraceSpace 功能">{tabs.map((item) => <button key={item} className={tab === item ? 'ts-tab ts-selected' : 'ts-tab'} aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}{item === '运行记录' && !!data?.runs.length && <span>{data.runs.length}</span>}</button>)}
+      <button className="ts-settings-button" aria-expanded={settings} onClick={() => setSettings((value) => !value)}>项目设置</button>
+    </nav>
+    {error && <p className="ts-error ts-banner" role="alert">{error}</p>}
+    {settings && <section className="ts-settings"><strong>当前工作区</strong><p>{selectedWorkspace?.path ?? '请在 DSH 中添加工作区。'}</p><p>模型、凭据与工具权限沿用 DSH。方案和运行记录保存在本机。</p><button className="ts-button" onClick={() => setSettings(false)}>收起</button></section>}
+    {snapshot && <div className="ts-draft-notice">右侧会话使用其创建时固定的输入；中央对象与方案可继续编辑，旧对象版本和组合保持可查。</div>}
+    {!data ? <div className="ts-placeholder">本地记录未加载，编辑与开始尝试已停用。</div> : <ResizablePanels
+      files={tab === '工作空间' && filesOpen ? <aside className="ts-files" aria-label="项目文件"><FileBrowser key={selectedWorkspace?.workspaceId ?? 'preview'} files={host?.files} seat={host?.seat} sessionId={fileSession} current={preview?.path} onPreview={(file) => { setPreview(file); setView('file'); }} onReference={reference} references={selectedPaths} onRemove={removeReferences} /><button className="ts-collapse-files" onClick={() => setFilesOpen(false)}>收起文件区 ‹</button></aside> : undefined}
+      content={<section className="ts-content" aria-label={tab}>
+        {tab === '工作空间' ? <>
+          <div className="ts-content-toolbar"><div className="ts-view-switch">{!filesOpen && <button className="ts-button" onClick={() => setFilesOpen(true)}>显示文件</button>}<button aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}>画布</button><button aria-pressed={view === 'file'} onClick={() => setView('file')}>文件预览</button></div><span className="ts-note">对象版本与方案组合分别保存</span></div>
+          {view === 'canvas' ? <ProjectCanvas project={objects.project} plan={objectPlan} busy={objects.busy || !objects.ready} onCommand={async (command) => { await objects.execute(command); setError(''); }} onPlan={objects.setPlanId} onError={setError} /> : <div className="ts-preview">{preview ? <><div className="ts-preview-heading"><strong title={preview.path}>{preview.path}</strong><button className="ts-button" onClick={() => reference([preview.path])}>加入方案参考</button></div><RenderedFile file={preview} />{!preview.eof && <p className="ts-note">当前预览前 300 行。</p>}</> : <div className="ts-placeholder"><span>▤</span><h2>选择一个文件</h2><p>从左侧浏览项目，点击文本文件查看内容。</p></div>}</div>}
+          <footer className="ts-statusbar"><span>{selectedWorkspace?.title ?? 'DSH 工作区'} · {view === 'canvas' ? '方案编辑' : '只读预览'}</span><span>{objects.location}</span></footer>
+        </> : <div className="ts-page"><span className="ts-eyebrow">TRACESPACE</span><h1>{tab}</h1>
+          {tab === '运行记录' && <><p className="ts-note">选择运行，在右侧继续它对应的原生对话。状态显示最近一次观测。</p>{!data.runs.length ? <div className="ts-placeholder"><span>▷</span><h2>还没有运行</h2><p>先保存方案，再创建会话。创建运行和插入草稿都不会发送消息。</p><button className="ts-button" onClick={() => setTab('工作空间')}>编辑方案</button></div> : <ul className="ts-runs">{[...data.runs].reverse().map((run) => { const version = data.versions.find((item) => item.id === run.versionId); const last = run.observations.at(-1); return <li key={run.id}><button className="ts-run" aria-pressed={activeId === run.id} onClick={() => chooseRun(run.id)}><strong>v{versionIndex(run.versionId)} · {version?.title}</strong><span>{date(run.createdAt)}</span><small>{last ? `${statusLabel[last.status]} · ${date(last.at)}` : '尚未观测'}</small></button></li>; })}</ul>}</>}
+          {tab === '历史与来源' && <><p className="ts-note">对象内容版本与方案组合分别保存。对象编辑和派生在画布完成；下方保留旧版表单／会话输入快照。</p><ul className="ts-history">{objects.project.plans.flatMap((plan) => plan.versions.map((version) => <li key={version.id}><div><strong>{plan.title} · 方案 v{version.number}</strong><p>{version.members.length} 个固定对象版本 · {date(version.savedAt)}</p></div><button className="ts-button" onClick={() => { objects.setPlanId(plan.id); setTab('工作空间'); setView('canvas'); }}>查看方案</button></li>))}</ul>{!data.versions.length ? <p>保存方案后，这里会出现版本与运行关联。</p> : <ul className="ts-history">{[...data.versions].reverse().map((version) => <li key={version.id}><div><strong>v{versionIndex(version.id)} · {version.title}</strong><p>{date(version.savedAt)} · {data.runs.filter((run) => run.versionId === version.id).length} 次运行</p></div><button className="ts-button" onClick={() => openVersion(version)}>打开版本</button></li>)}</ul>}</>}
+          {tab === '方案比较' && <div className="ts-placeholder"><span>⇄</span><h2>保留每次尝试，再检查差异</h2><p>当前已有 {data.versions.length} 个方案版本。文件与方案差异比较待实现。</p><button className="ts-button" onClick={() => setTab('历史与来源')}>查看现有版本</button></div>}
+          {tab === '协作' && <div className="ts-placeholder"><span>♧</span><h2>围绕固定方案接续工作</h2><p>团队分享、评论与发布待接入共享服务。</p><p>当前方案与运行记录保存在本机。</p></div>}
+        </div>}
+      </section>}
+      chat={<aside className="ts-chat" aria-label="DSH 原生对话"><div className="ts-pane-heading"><strong>当前尝试</strong>{!!data.runs.length && <select className="ts-run-select" aria-label="当前尝试" value={activeId ?? ''} onChange={(event) => chooseRun(event.target.value)}>{[...data.runs].filter((run) => (run.workspaceId ? run.workspaceId === selectedWorkspace?.workspaceId : !selectedWorkspace || selectedWorkspace.sessionIds.includes(run.sessionId)) || run.id === activeId).reverse().map((run) => <option key={run.id} value={run.id}>{data.versions.find((item) => item.id === run.versionId)?.title} · v{versionIndex(run.versionId)} · {date(run.createdAt)}</option>)}</select>}</div>
+        {host && active && snapshot ? <><details className="ts-snapshot"><summary>尝试详情 · v{versionIndex(snapshot.id)}</summary><p>{snapshot.goal}</p>{snapshot.context && <pre>{snapshot.context}</pre>}<p>{date(active.createdAt)}</p><p className="ts-note">会话 ID：{active.sessionId}</p>{host.openNative && <button className="ts-button" onClick={() => host.openNative?.(active.sessionId)}>在 DSH 中打开</button>} <button className="ts-button" onClick={() => setRetry((value) => value + 1)}>重新连接对话</button></details><RunConversation key={`${active.sessionId}:${retry}`} sessions={host.sessions} seat={host.seat} sessionId={active.sessionId} bridge={{ context: formatContext(snapshot), observe, prepare: active.contextPrepared === false, prepared }} /></> : <div className="ts-chat-empty"><div className="ts-chat-orbit"><img src={brandIcon} alt="" width={62} height={62} /></div><h2>让方案进入一次尝试</h2><p>添加材料和要求后，点击“开始尝试”。系统会保存方案并准备原生会话草稿。</p><small>准备草稿不会发送消息；检查后由你发送。</small>{!host && <p className="ts-note">当前为独立网页预览，请在 DSH 内使用会话。</p>}</div>}
+      </aside>} /> }
   </div>;
 }

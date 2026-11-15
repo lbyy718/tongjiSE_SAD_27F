@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SESSION_SLOT, type HostSessions, type MainSeatProps, type SessionReference, type SessionSeatProps } from './host-contract';
 import { retainRunSession } from './session-lease';
 import type { SessionStatus } from './workspace';
@@ -8,7 +8,7 @@ export const statusLabel: Record<SessionStatus, string> = {
   idle: 'DSH 空闲（不代表成功）', error: 'DSH 报告错误', unavailable: '会话不可用',
 };
 
-export function SessionSeat({ sessionId, useSession, useSessionStatus, inputActions, renderFactorySlot, bridge }: SessionSeatProps) {
+export function SessionSeat({ sessionId, useSession, useSessionStatus, useInput, inputActions, renderFactorySlot, bridge }: SessionSeatProps) {
   const snapshot = useSession((value) => value);
   const waiting = useSessionStatus((value) => value.get(sessionId)?.pendingInteraction != null);
   const unavailable = snapshot.removed || snapshot.openState === 'error';
@@ -16,6 +16,28 @@ export function SessionSeat({ sessionId, useSession, useSessionStatus, inputActi
     snapshot.promptError != null ? 'error' : snapshot.blank ? 'blank' : 'idle';
   const observe = bridge.observe;
   const [note, setNote] = useState('');
+  const input = useInput?.((value) => value);
+  const attempted = useRef(false);
+  useEffect(() => {
+    if (!bridge.prepare || attempted.current || unavailable || snapshot.openState !== 'open' || !input || input.phase !== 'plain') return;
+    const timer = window.setTimeout(() => {
+      if (input.draft.includes(bridge.context) || !snapshot.blank) {
+        attempted.current = true; bridge.prepared?.(); return;
+      }
+      if (input.draft.trim() || input.attachmentIds.length) {
+        setNote('已保留现有草稿。可在尝试详情中补充方案上下文。');
+        attempted.current = true; return;
+      }
+      try {
+        if (inputActions.insertText(bridge.context, inputActions.captureInsertion())) {
+          attempted.current = true;
+          bridge.prepared?.();
+          setNote('材料与要求已准备好，检查后发送。');
+        } else { attempted.current = true; setNote('上下文准备未完成，请在详情中重试。'); }
+      } catch { attempted.current = true; setNote('上下文准备失败，请在详情中重试。'); }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [bridge.prepare, bridge.context, bridge.prepared, snapshot.openState, snapshot.blank, unavailable, input, inputActions]);
   useEffect(() => {
     if (unavailable || snapshot.openState === 'open') observe(sessionId, status);
   }, [observe, sessionId, snapshot.openState, status, unavailable]);
@@ -30,10 +52,7 @@ export function SessionSeat({ sessionId, useSession, useSessionStatus, inputActi
   }
 
   return <>
-    <div className="ts-chat-actions">
-      <span className="ts-tag" role="status">{snapshot.openState === 'loading' ? '连接中' : statusLabel[status]}</span>
-      <button className="ts-button" type="button" onClick={insertContext} disabled={unavailable || snapshot.openState !== 'open'}>将快照上下文插入草稿</button>
-    </div>
+    <details className="ts-context-tools"><summary>{snapshot.openState === 'loading' ? '连接中' : statusLabel[status]} · 上下文操作</summary><button className="ts-button" type="button" onClick={insertContext} disabled={unavailable || snapshot.openState !== 'open'}>补充方案上下文到草稿</button></details>
     {note && <p className="ts-note" role="status">{note}</p>}
     {unavailable ? <p className="ts-empty" role="alert">DSH 会话已删除或连接异常。历史映射保留，不会自动替换会话。</p> :
       <div className="ts-native-chat">

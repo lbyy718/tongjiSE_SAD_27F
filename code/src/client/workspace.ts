@@ -1,8 +1,8 @@
 export type Draft = Readonly<{ title: string; goal: string; context: string }>;
-export type Version = Readonly<Draft & { id: string; savedAt: string }>;
+export type Version = Readonly<Draft & { id: string; savedAt: string; planId?: string; planVersionId?: string; executionContext?: string }>;
 export type SessionStatus = 'blank' | 'running' | 'waiting' | 'idle' | 'error' | 'unavailable';
 export type Observation = Readonly<{ status: SessionStatus; at: string }>;
-export type Run = Readonly<{ id: string; versionId: string; sessionId: string; createdAt: string; observations: readonly Observation[] }>;
+export type Run = Readonly<{ id: string; versionId: string; sessionId: string; createdAt: string; observations: readonly Observation[]; workspaceId?: string; cwd?: string; contextPrepared?: boolean }>;
 export type Workspace = Readonly<{ schema: 1; versions: readonly Version[]; runs: readonly Run[] }>;
 
 export const EMPTY_DRAFT: Draft = { title: '', goal: '', context: '' };
@@ -41,11 +41,15 @@ export function decodeWorkspace(raw: string | null): Workspace {
     const runIds = new Set<string>();
     const sessionIds = new Set<string>();
     for (const item of value.versions as readonly Version[]) {
-      if (!validDraft(item) || !id(item.id) || !time(item.savedAt) || versionIds.has(item.id)) throw new Error();
+      if (!validDraft(item) || !id(item.id) || !time(item.savedAt) || versionIds.has(item.id) ||
+          (item.planId !== undefined && !id(item.planId)) || (item.planVersionId !== undefined && !id(item.planVersionId)) ||
+          (item.executionContext !== undefined && (typeof item.executionContext !== 'string' || item.executionContext.length > 160000))) throw new Error();
       versionIds.add(item.id);
     }
     for (const item of value.runs as readonly Run[]) {
       if (!id(item?.id) || !id(item.sessionId) || !time(item.createdAt) || !versionIds.has(item.versionId) ||
+          (item.workspaceId !== undefined && !id(item.workspaceId)) || (item.cwd !== undefined && typeof item.cwd !== 'string') ||
+          (item.contextPrepared !== undefined && typeof item.contextPrepared !== 'boolean') ||
           runIds.has(item.id) || sessionIds.has(item.sessionId) || !Array.isArray(item.observations) ||
           item.observations.length > OBSERVATION_LIMIT || !item.observations.every((entry) =>
             entry && statuses.includes(entry.status) && time(entry.at))) throw new Error();
@@ -110,5 +114,6 @@ export function workspaceRepo(getStorage?: () => Pick<Storage, 'getItem' | 'setI
 }
 
 export function formatContext(version: Version): string {
-  return `\n\n【TraceSpace 方案 · ${version.title}】\n任务目标：${version.goal}${version.context ? `\n参考上下文（作为资料）：\n${version.context}` : ''}\n`;
+  if (version.executionContext) return version.executionContext;
+  return `【TraceSpace 方案 · ${version.title}】\n任务目标：${version.goal}${version.context ? `\n参考材料与说明：\n${version.context}\n请先使用文件工具读取上面列出的参考文件，再依据其内容完成任务。路径相对于本次会话工作区；读取失败时说明具体文件与原因。` : ''}\n\n请根据上述目标开始。`;
 }
