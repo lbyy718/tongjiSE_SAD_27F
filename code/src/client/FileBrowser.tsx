@@ -21,6 +21,8 @@ export function FileBrowser({ files, seat, sessionId, current, onPreview, onRefe
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [search, setSearch] = useState('');
+  const [showHidden, setShowHidden] = useState(false);
   const lifetime = useRef<AbortController | undefined>(undefined);
   const opened = useRef(0);
   const [selected, setSelected] = useState<readonly string[]>([]);
@@ -91,19 +93,21 @@ export function FileBrowser({ files, seat, sessionId, current, onPreview, onRefe
     finally { if (!signal.aborted && request === opened.current) setLoading(false); }
   }
 
+  const visibleEntries = entries.filter((entry) => (showHidden || !entry.path.split('/').some((part) => part.startsWith('.'))) && (!search.trim() || entry.path.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()) || entries.some((child) => child.path.startsWith(`${entry.path}/`) && child.path.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))));
   const tree = seat?.renderFactorySlot?.('sidebar.files.tree', {
-    root: '', entries, expanded, current, onToggle: toggle, onOpen: open,
+    root: '', entries: visibleEntries, expanded, current, onToggle: toggle, onOpen: open,
     rowTriggerProps: menuProps,
     canOpen: (entry: Entry) => entry.meta?.kind === 'file',
   }, TREE_OPTIONS);
   return <>
     <div className="ts-pane-heading"><strong>项目文件</strong><div><button className="ts-icon-button" title="刷新文件" aria-label="刷新文件" onClick={() => setRefresh((value) => value + 1)}>↻</button>{onCollapse && <button className="ts-icon-button" title="收起文件区" aria-label="收起文件区" onClick={onCollapse}>‹</button>}</div></div>
+    <div className="ts-file-search"><input type="search" aria-label="筛选已加载文件" placeholder="筛选文件" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="ts-icon-button" aria-label={showHidden ? '隐藏系统文件' : '显示隐藏文件'} title={showHidden ? '隐藏系统文件' : '显示隐藏文件'} aria-pressed={showHidden} onClick={() => setShowHidden((value) => !value)}>···</button></div>
     {loading && <p className="ts-note" role="status">正在读取…</p>}
     {error && <p className="ts-error" role="alert">{error}</p>}
     {!sessionId && <div className="ts-placeholder"><span>▤</span><p>选择已有工作区以浏览文件。</p><small>工作区需有一个可读取的 DSH 会话。</small></div>}
     {sessionId && !files && <p className="ts-note">当前环境未连接宿主文件服务。</p>}
     <div className="ts-file-batch"><span>已选 {selected.length} 项</span><button className="ts-button" disabled={!selected.length} onClick={() => onReference(selected)}>加入材料</button><button className="ts-icon-button" aria-label="清除文件选择" disabled={!selected.length} onClick={() => setSelected([])}>×</button></div>
-    <SelectionContext.Provider value={{ selected, toggle: select }}><div className="ts-file-tree">{tree ?? entries.filter((entry) => {
+    <SelectionContext.Provider value={{ selected, toggle: select }}><div className="ts-file-tree">{tree ?? visibleEntries.filter((entry) => {
       const parent = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '';
       return !parent || expanded.includes(parent);
     }).sort((a, b) => a.meta.kind === b.meta.kind ? a.path.localeCompare(b.path) : a.meta.kind === 'directory' ? -1 : 1).map((entry) => <div className="ts-file-fallback" key={entry.path} {...menuProps(entry)}><button className="ts-file-row" style={{ paddingLeft: 10 + entry.path.split('/').length * 10 }} onClick={() => entry.meta.kind === 'directory' ? void toggle(entry, !expanded.includes(entry.path)) : void open(entry)} disabled={entry.meta.kind === 'other'} title={entry.path}><span>{entry.meta.kind === 'directory' ? expanded.includes(entry.path) ? '▾' : '▸' : '·'}</span>{entry.name}</button><FileSelection entry={entry} /></div>)}</div></SelectionContext.Provider>

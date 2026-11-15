@@ -15,7 +15,7 @@ const { outputFiles: [bundle] } = await build({
   ` },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { workspaceRepo, saveVersion, addRun, observeSession, formatContext, STORAGE_KEY, runController, retainRunSession, materialPaths, materialNotes, materialContext, zoomAt, fitViewport } =
+const { workspaceRepo, saveVersion, addRun, observeSession, formatContext, STORAGE_KEY, runController, retainRunSession, materialPaths, materialNotes, materialContext, zoomAt, fitViewport, registerStartedConversations } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
 
 test('canvas zoom preserves cursor anchor and fit includes all content', () => {
@@ -90,6 +90,50 @@ test('observations reject stale sessions, skip repeats and keep only the last 10
   assert.equal(data.runs[0].observations.length, 100);
   assert.equal(data.runs[0].observations[0].status, 'running');
   assert.equal(data.runs[0].observations.at(-1).status, 'idle');
+});
+
+test('preparing a conversation reuses the workspace draft without creating a run', async () => {
+  const storage = memoryStorage();
+  const repo = workspaceRepo(() => storage);
+  let creates = 0;
+  const controller = runController(repo, { async create() { return `draft-${++creates}`; } });
+  const workspace = { workspaceId: 'workspace-a', cwd: root };
+  const first = await controller.prepare(workspace, 'plan-a');
+  const second = await controller.prepare(workspace, 'plan-b');
+  assert.equal(first.sessionId, second.sessionId);
+  assert.equal(creates, 1);
+  assert.deepEqual(repo.read().runs, []);
+  assert.deepEqual(repo.read().versions, []);
+  const restored = workspaceRepo(() => storage);
+  await runController(restored, { create: () => assert.fail('must restore') }).prepare(workspace);
+  assert.equal(restored.read().conversationDrafts.length, 1);
+});
+
+test('preparing a conversation retries a failed local write with the same session', async () => {
+  const storage = memoryStorage();
+  let writable = false;
+  let creates = 0;
+  const repo = workspaceRepo(() => ({ ...storage, setItem(key, value) { if (!writable) throw new Error('full'); storage.setItem(key, value); } }));
+  const controller = runController(repo, { async create() { creates++; return 'draft-a'; } });
+  const workspace = { workspaceId: 'workspace-a', cwd: root };
+  await assert.rejects(controller.prepare(workspace), /无法保存/);
+  writable = true;
+  await controller.prepare(workspace);
+  assert.equal(creates, 1);
+});
+
+test('first fixed turn registers one run and preserves its original plan version', async () => {
+  const repo = workspaceRepo();
+  const controller = runController(repo, { async create() { return 'draft-a'; } });
+  await controller.prepare({ workspaceId: 'workspace-a', cwd: root });
+  const project = { schema: 1, revision: 1, blocks: [], plans: [{ id: 'plan-a', title: '任务', members: [], relations: [], versions: [{ id: 'fixed-a', number: 1, savedAt: at, members: [], relations: [] }] }], sessions: [{ sessionId: 'draft-a', planId: 'plan-a', messages: [], events: [], turns: [{ turn: 0, planVersionId: 'fixed-a', messageIds: [], at }] }] };
+  const before = repo.read();
+  assert.equal(registerStartedConversations(before, { ...project, sessions: [] }), before);
+  const next = repo.update((current) => registerStartedConversations(current, project));
+  assert.equal(next.runs.length, 1);
+  assert.equal(next.versions[0].planVersionId, 'fixed-a');
+  assert.equal(next.conversationDrafts.length, 0);
+  assert.equal(registerStartedConversations(next, project), next);
 });
 
 test('run creation needs a saved version and refuses a concurrent create', async () => {

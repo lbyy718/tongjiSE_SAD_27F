@@ -8,6 +8,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
   const [planId, setPlanId] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(!api);
+  const [saveError, setSaveError] = useState(false);
   const current = useRef(project);
   const generation = useRef(0);
   const locked = useRef(false);
@@ -19,7 +20,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
   }, []);
   useEffect(() => {
     const scope = ++generation.current;
-    locked.current = false; setBusy(false); setReady(!api);
+    locked.current = false; setBusy(false); setReady(!api); setSaveError(false);
     if (!api || !sessionId) { receive(emptyProject()); return; }
     receive(emptyProject());
     let reading = false;
@@ -50,11 +51,12 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
       const before = current.current;
       const result = api ? await api.command(sessionId!, command, before.revision) : { project: applyCommand(before, command, before.revision, 'user'), location };
       if (scope === generation.current) {
-        receive(result.project, result.location);
+        receive(result.project, result.location); setSaveError(false);
         if (command.type === 'plan.create' || command.type === 'plan.fork') setPlanId(result.project.plans.at(-1)!.id);
       }
       return result.project;
-    } finally { if (scope === generation.current) { locked.current = false; setBusy(false); } }
+    } catch (cause) { if (scope === generation.current) setSaveError(true); throw cause; }
+    finally { if (scope === generation.current) { locked.current = false; setBusy(false); } }
   }
   async function importPaths(paths: readonly string[]) {
     if (!api || !sessionId) throw new Error('请在 DSH 中导入项目文件。');
@@ -64,8 +66,9 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
     const scope = generation.current;
     try {
       const result = await api.import(sessionId, planId, paths, current.current.revision);
-      if (scope === generation.current) receive(result.project, result.location);
-    } finally { if (scope === generation.current) { locked.current = false; setBusy(false); } }
+      if (scope === generation.current) { receive(result.project, result.location); setSaveError(false); }
+    } catch (cause) { if (scope === generation.current) setSaveError(true); throw cause; }
+    finally { if (scope === generation.current) { locked.current = false; setBusy(false); } }
   }
-  return { project, location, planId, setPlanId, plan: project.plans.find((plan) => plan.id === planId), busy, ready, execute, importPaths };
+  return { project, location, planId, setPlanId, plan: project.plans.find((plan) => plan.id === planId), busy, ready, saveError, execute, importPaths };
 }

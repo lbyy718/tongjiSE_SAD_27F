@@ -21,8 +21,28 @@ export async function bindSession(cwd: string, sessionId: string, planId: string
   cacheSessionProject(project);
   return project;
 }
+export async function stageSession(cwd: string, sessionId: string, planId?: string): Promise<Project> {
+  return updateProject(cwd, (current) => {
+    if (current.sessions?.some((item) => item.sessionId === sessionId)) return current;
+    if (planId && !current.plans.some((item) => item.id === planId)) throw new Error('关联方案不存在。');
+    const pending = current.pendingSessions?.find((item) => item.sessionId === sessionId);
+    if (pending && pending.planId === planId) return current;
+    return { ...current, revision: current.revision + 1, pendingSessions: [...current.pendingSessions?.filter((item) => item.sessionId !== sessionId) ?? [], { sessionId, planId }] };
+  });
+}
 export async function prepareTurn(cwd: string, sessionId: string, turn: number, messages: TaskMessage[]): Promise<Project> {
-  const project = await updateProject(cwd, (current) => {
+  const project = await updateProject(cwd, (stored) => {
+    let current = stored;
+    const pending = current.pendingSessions?.find((item) => item.sessionId === sessionId);
+    if (pending && !current.sessions?.some((item) => item.sessionId === sessionId)) {
+      let planId = pending.planId;
+      if (!planId) {
+        const title = messages.find((item) => item.text.trim())?.text.trim().split('\n')[0].slice(0, 100) || '新任务';
+        current = applyCommand(current, { type: 'plan.create', title }, current.revision, 'user');
+        planId = current.plans.at(-1)!.id;
+      }
+      current = { ...current, revision: current.revision + 1, pendingSessions: current.pendingSessions?.filter((item) => item.sessionId !== sessionId), sessions: [...current.sessions ?? [], { sessionId, planId, messages: [], turns: [], events: [] }] };
+    }
     const task = current.sessions?.find((item) => item.sessionId === sessionId);
     if (!task) return current;
     const existing = task.turns.find((item) => item.turn === turn);
@@ -78,7 +98,7 @@ export function installSessionBridge(ctx: Context): void {
     if (!cwd) return next();
     const current = await readProject(cwd);
     cacheSessionProject(current);
-    if (!current.sessions?.some((task) => task.sessionId === agent.session.id)) return next();
+    if (!current.sessions?.some((task) => task.sessionId === agent.session.id) && !current.pendingSessions?.some((task) => task.sessionId === agent.session.id)) return next();
     signal.throwIfAborted();
     const original = messages.filter((message) => message.source.kind === 'user').map((message) => ({ id: String(message.id), text: message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n'), at: new Date().toISOString() }));
     await prepareTurn(cwd, agent.session.id, turn, original);

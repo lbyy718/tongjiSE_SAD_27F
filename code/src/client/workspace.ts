@@ -1,9 +1,12 @@
+import { planContext, type Project } from '../domain';
+
 export type Draft = Readonly<{ title: string; goal: string; context: string }>;
+export type ConversationDraft = Readonly<{ sessionId: string; workspaceId: string; cwd: string; createdAt: string; planId?: string }>;
 export type Version = Readonly<Draft & { id: string; savedAt: string; planId?: string; planVersionId?: string; executionContext?: string }>;
 export type SessionStatus = 'blank' | 'running' | 'waiting' | 'idle' | 'error' | 'unavailable';
 export type Observation = Readonly<{ status: SessionStatus; at: string }>;
 export type Run = Readonly<{ id: string; versionId: string; sessionId: string; createdAt: string; observations: readonly Observation[]; workspaceId?: string; cwd?: string; contextPrepared?: boolean }>;
-export type Workspace = Readonly<{ schema: 1; versions: readonly Version[]; runs: readonly Run[] }>;
+export type Workspace = Readonly<{ schema: 1; versions: readonly Version[]; runs: readonly Run[]; conversationDrafts?: readonly ConversationDraft[] }>;
 
 export const EMPTY_DRAFT: Draft = { title: '', goal: '', context: '' };
 export const STORAGE_KEY = 'dsh-tracespace.workspace.v1';
@@ -56,6 +59,12 @@ export function decodeWorkspace(raw: string | null): Workspace {
       runIds.add(item.id);
       sessionIds.add(item.sessionId);
     }
+    if (value.conversationDrafts !== undefined && !Array.isArray(value.conversationDrafts)) throw new Error();
+    const draftWorkspaces = new Set<string>();
+    for (const item of value.conversationDrafts ?? []) {
+      if (!id(item.sessionId) || sessionIds.has(item.sessionId) || !id(item.workspaceId) || draftWorkspaces.has(item.workspaceId) || typeof item.cwd !== 'string' || !time(item.createdAt) || (item.planId !== undefined && !id(item.planId))) throw new Error();
+      sessionIds.add(item.sessionId); draftWorkspaces.add(item.workspaceId);
+    }
     return value;
   } catch {
     throw new Error('TraceSpace 本地记录无法读取或版本不兼容。已保留原记录，不会自动覆盖。');
@@ -76,6 +85,27 @@ export function addRun(data: Workspace, run: Omit<Run, 'observations'>): Workspa
   if (!id(run.id) || !id(run.sessionId) || prior || data.runs.some((item) => item.sessionId === run.sessionId) ||
       !data.versions.some((version) => version.id === run.versionId)) throw new Error('无法建立唯一的运行与会话关联。');
   return { ...data, runs: [...data.runs, { ...run, observations: [] }] };
+}
+
+export function registerStartedConversations(data: Workspace, project: Project): Workspace {
+  let next = data;
+  for (const pending of data.conversationDrafts ?? []) {
+    const task = project.sessions?.find((item) => item.sessionId === pending.sessionId);
+    const turn = task?.turns[0];
+    const plan = project.plans.find((item) => item.id === task?.planId);
+    const fixed = plan?.versions.find((item) => item.id === turn?.planVersionId);
+    if (!task || !turn || !plan || !fixed) continue;
+    const executionContext = planContext(project, plan.id, fixed.id);
+    if (executionContext.length > 160000) throw new Error('方案固定内容过大，请减少本次材料。');
+    let version = next.versions.find((item) => item.planVersionId === fixed.id);
+    if (!version) {
+      version = { id: crypto.randomUUID(), savedAt: fixed.savedAt, title: plan.title.slice(0, FIELD_LIMIT.title), goal: '使用固定对象版本与关系执行任务', context: `${fixed.members.length} 项固定内容 · ${fixed.relations.length} 条关联`, planId: plan.id, planVersionId: fixed.id, executionContext };
+      next = { ...next, versions: [...next.versions, version] };
+    }
+    if (!next.runs.some((item) => item.sessionId === pending.sessionId)) next = addRun(next, { id: crypto.randomUUID(), versionId: version.id, sessionId: pending.sessionId, createdAt: turn.at, workspaceId: pending.workspaceId, cwd: pending.cwd, contextPrepared: true });
+    next = { ...next, conversationDrafts: next.conversationDrafts?.filter((item) => item.sessionId !== pending.sessionId) };
+  }
+  return next;
 }
 
 export function observeSession(data: Workspace, runId: string, sessionId: string, status: SessionStatus, at: string): Workspace {

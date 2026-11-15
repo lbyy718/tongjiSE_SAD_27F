@@ -7,6 +7,7 @@ const edgeLabel: Record<RelationKind, string> = { reference: '参考', modify: '
 export interface ProjectApi {
   read(sessionId: string): Promise<{ project: Project; location: string }>;
   bind(sessionId: string, planId: string): Promise<{ project: Project; location: string }>;
+  stage(sessionId: string, planId?: string): Promise<{ project: Project; location: string }>;
   command(sessionId: string, command: Command, revision: number): Promise<{ project: Project; location: string }>;
   import(sessionId: string, planId: string, paths: readonly string[], revision: number): Promise<{ project: Project; location: string }>;
 }

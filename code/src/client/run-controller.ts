@@ -5,7 +5,22 @@ import { addRun, type Run, type WorkspaceRepo } from './workspace';
 export function runController(repo: WorkspaceRepo, sessions: HostSessions, rename?: (sessionId: string, title: string) => Promise<void>, bind?: (sessionId: string, versionId: string) => Promise<void>) {
   let busy = false;
   let pending: Omit<Run, 'observations'> | undefined;
+  let pendingDraft: import('./workspace').ConversationDraft | undefined;
   return {
+    async prepare(workspace: { workspaceId: string; cwd: string }, planId?: string) {
+      if (busy) throw new Error('正在准备对话，请稍候。');
+      busy = true;
+      try {
+        const existing = repo.read().conversationDrafts?.find((item) => item.workspaceId === workspace.workspaceId);
+        if (existing) return existing;
+        if (pendingDraft && pendingDraft.workspaceId !== workspace.workspaceId) throw new Error('请先恢复上一个工作区的待发送对话。');
+        pendingDraft ??= { ...workspace, sessionId: await sessions.create(workspace), createdAt: new Date().toISOString(), planId };
+        const entry = pendingDraft;
+        repo.update((current) => ({ ...current, conversationDrafts: [...current.conversationDrafts ?? [], entry] }));
+        pendingDraft = undefined;
+        return entry;
+      } finally { busy = false; }
+    },
     get busy() { return busy; },
     get pending() { return pending !== undefined; },
     async start(versionId?: string, workspace?: { workspaceId: string; cwd: string }, existingSessionId?: string) {

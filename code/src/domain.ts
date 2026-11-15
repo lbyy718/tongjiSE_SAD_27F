@@ -20,7 +20,8 @@ export interface TaskTurn { turn: number; planVersionId: string; messageIds: str
 export interface TaskEvent { seq: number; type: string; turn?: number; tool?: string; callId?: string; status?: string }
 export interface FileAccess { callId: string; tool: string; kind: string; paths: string[]; at: string }
 export interface SessionTask { sessionId: string; planId: string; messages: TaskMessage[]; turns: TaskTurn[]; events: TaskEvent[]; accesses?: FileAccess[]; error?: string }
-export interface Project { schema: 1; revision: number; blocks: Block[]; plans: Plan[]; categories?: Category[]; sessions?: SessionTask[] }
+export interface PendingSession { sessionId: string; planId?: string }
+export interface Project { schema: 1; revision: number; blocks: Block[]; plans: Plan[]; categories?: Category[]; sessions?: SessionTask[]; pendingSessions?: PendingSession[] }
 export type Command =
   | { type: 'category.create'; title: string }
   | { type: 'member.classify'; planId: string; blockId: string; role: MemberRole; categoryId?: string }
@@ -112,6 +113,11 @@ export function decodeProject(raw: string): Project {
     for (const event of session.events) if (!Number.isSafeInteger(event.seq) || event.seq < 0 || typeof event.type !== 'string') throw new Error('任务事件引用无效。');
     if (session.accesses !== undefined && !Array.isArray(session.accesses)) throw new Error('文件访问记录无效。');
     for (const access of session.accesses ?? []) if (typeof access.callId !== 'string' || typeof access.tool !== 'string' || typeof access.kind !== 'string' || !Array.isArray(access.paths) || !access.paths.every((path) => typeof path === 'string') || !Number.isFinite(Date.parse(access.at))) throw new Error('文件访问记录无效。');
+  }
+  if (value.pendingSessions !== undefined && !Array.isArray(value.pendingSessions)) throw new Error('待发送会话记录无效。');
+  for (const pending of value.pendingSessions ?? []) {
+    if (!pending || typeof pending.sessionId !== 'string' || !pending.sessionId || sessionIds.has(pending.sessionId) || (pending.planId !== undefined && !planIds.has(pending.planId))) throw new Error('待发送会话记录无效。');
+    sessionIds.add(pending.sessionId);
   }
   return value;
 }
