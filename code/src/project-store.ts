@@ -3,6 +3,7 @@ import { join, relative, isAbsolute, resolve, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TextDecoder } from 'node:util';
 import { applyCommand, decodeProject, emptyProject, type Command, type Project } from './domain';
+import { upgradeProject } from './project-upgrade';
 
 const FILE = 'workspace.json';
 const queues = new Map<string, Promise<unknown>>();
@@ -19,7 +20,10 @@ async function paths(cwd: string) {
 }
 export async function readProject(cwd: string): Promise<Project> {
   const { file } = await paths(cwd);
-  try { return decodeProject(await readFile(file, 'utf8')); }
+  try {
+    const raw = await readFile(file, 'utf8');
+    return JSON.parse(raw)?.schema === 1 ? updateProject(cwd, (current) => current) : decodeProject(raw);
+  }
   catch (cause) { if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return emptyProject(); throw cause; }
 }
 export async function changeProject(cwd: string, command: Command, revision: number, author: 'user' | 'ai'): Promise<Project> {
@@ -45,9 +49,18 @@ export async function updateProject(cwd: string, update: (current: Project) => P
     catch { throw new Error('项目正在由其他进程保存。请稍后重试；异常退出遗留的 workspace.lock 需确认无写入进程后移除。'); }
     let temporary: string | undefined;
     try {
-      const current = await readProject(root);
+      let raw: string | undefined;
+      try { raw = await readFile(file, 'utf8'); }
+      catch (cause) { if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause; }
+      const upgrading = raw !== undefined && JSON.parse(raw)?.schema === 1;
+      const current = raw === undefined ? emptyProject() : upgrading ? upgradeProject(raw) : decodeProject(raw);
       const next = update(current);
-      if (next === current) return current;
+      if (next === current && !upgrading) return current;
+      if (upgrading) {
+        const backup = join(directory, 'workspace.before-v2.json');
+        try { await writeFile(backup, raw!, { encoding: 'utf8', flag: 'wx' }); }
+        catch (cause) { if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause; }
+      }
       decodeProject(JSON.stringify(next));
       const serialized = `${JSON.stringify(next, null, 2)}\n`;
       if (Buffer.byteLength(serialized, 'utf8') > 6_000_000) throw new Error('首版项目快照超过 6MB，请减少对象内容；本次更改未保存。');
