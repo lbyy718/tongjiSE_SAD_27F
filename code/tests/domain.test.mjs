@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { build } from 'esbuild';
+import { mkdtemp, readFile, writeFile, readdir, unlink, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const { outputFiles: [bundle] } = await build({ absWorkingDir: root, stdin: { resolveDir: root, contents: "export * from './src/domain.ts'; export * from './src/project-store.ts';" }, bundle: true, platform: 'node', format: 'esm', write: false });
+const { emptyProject, applyCommand, planContext, readProject, changeProject, changeProjectBatch, importFile } = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
+const act = (state, command) => applyCommand(state, command, state.revision, 'user');
+function seeded() {
+  let state = act(emptyProject(), { type: 'plan.create', title: 'A' });
+  const planId = state.plans[0].id;
+  state = act(state, { type: 'block.create', planId, kind: 'material', title: '访谈', content: '原材料' });
+  return { state, planId, blockId: state.blocks[0].id };
+}
+test('object edits preserve old object and plan versions', () => {
+  let { state, planId, blockId } = seeded();
+  state = act(state, { type: 'plan.save', planId });
+  const fixed = state.plans[0].versions[0];
+  state = act(state, { type: 'block.save', planId, blockId, title: '访谈', content: '新材料' });
+  assert.equal(state.blocks[0].versions.length, 2);
+  assert.equal(state.plans[0].versions[0].members[0].versionId, fixed.members[0].versionId);
+  assert.match(planContext(state, planId, fixed.id), /原材料/);
+  assert.doesNotMatch(planContext(state, planId, fixed.id), /新材料/);
+});
+test('fork selects exact saved versions and drag only changes layout', () => {
+  let { state, planId, blockId } = seeded();
+  state = act(state, { type: 'plan.save', planId });
+  const versionId = state.plans[0].versions[0].id;
+  state = act(state, { type: 'member.move', planId, blockId, x: 400, y: 200 });
+  state = act(state, { type: 'plan.save', planId });
+  assert.equal(state.plans[0].versions.length, 1);
+  state = act(state, { type: 'plan.fork', planId, versionId, title: 'B' });
+  assert.deepEqual(state.plans[1].parent, { planId, versionId });
+  assert.equal(state.plans[1].members[0].versionId, state.plans[0].versions[0].members[0].versionId);
+});
+test('invalid edges and stale writes are rejected without mutating input', () => {
+  const { state, planId, blockId } = seeded();
+  assert.throws(() => act(state, { type: 'relation.add', planId, source: blockId, target: blockId, kind: 'reference' }), /关系无效/);
+  assert.throws(() => applyCommand(state, { type: 'plan.save', planId }, 0, 'ai'), /已变化/);
+  assert.equal(state.plans[0].relations.length, 0);
+});
+test('file-backed store preserves snapshots, rejects stale and rolls back batch errors', async () => {
+  const directory = await mkdtemp(join(root, '.domain-test-'));
+  try {
+    await writeFile(join(directory, 'source.md'), '# Original\n');
+    const imported = await importFile(directory, 'source.md');
+    let state = await changeProject(directory, { type: 'plan.create', title: 'A' }, 0, 'user');
+    const planId = state.plans[0].id;
+    state = await changeProject(directory, { type: 'block.create', planId, kind: 'material', ...imported }, state.revision, 'user');
+    await writeFile(join(directory, 'source.md'), '# Changed\n');
+    assert.equal((await readProject(directory)).blocks[0].versions[0].content, '# Original\n');
+    await assert.rejects(changeProject(directory, { type: 'plan.save', planId }, 0, 'ai'), /已变化/);
+    const prior = await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8');
+    await assert.rejects(changeProjectBatch(directory, [{ type: 'block.create', planId, kind: 'instruction', title: '要求', content: 'x' }, { type: 'relation.add', planId, source: 'missing', target: 'also-missing', kind: 'reference' }], state.revision, 'ai'), /关系无效/);
+    assert.equal(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'), prior);
+    assert.deepEqual((await readdir(join(directory, '.tracespace'))).sort(), ['workspace.json']);
+    await assert.rejects(importFile(directory, '../package.json'), /当前项目/);
+  } finally {
+    await unlink(join(directory, 'source.md'));
+    await unlink(join(directory, '.tracespace', 'workspace.json'));
+    await rmdir(join(directory, '.tracespace'));
+    await rmdir(directory);
+  }
+});
