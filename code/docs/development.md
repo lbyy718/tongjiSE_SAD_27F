@@ -30,8 +30,7 @@ code/
 ├── preview/main.tsx             # 仅供浏览器独立预览，不进插件包
 ├── scripts/build-plugin.mjs     # 生成 DSH 延迟工厂格式的插件脚本
 ├── scripts/dsh-dev.mjs          # Windows 独立桌面测试启动器
-├── docs/phase1-verification.md  # 第一阶段实测记录
-├── docs/phase2-3-verification.md # 第二、三阶段实测记录
+├── docs/                       # 当前设计、开发与适配说明；archive 保存历史记录
 ├── tests/                      # 插件契约和业务逻辑测试
 ├── cordis.patch.yml             # bundle 向 DSH 插入插件的配置
 ├── package.json                # bundle / client 声明和依赖
@@ -164,7 +163,7 @@ AI 和 GUI 共用业务服务及原子存储，界面约 1.5 秒刷新。业务�
 
 文件预览支持渲染／源码切换，Markdown、KaTeX 公式与代码高亮复用 DSH 共享组件；Mermaid 在无同源权限、无网络访问的沙箱 iframe 中渲染。
 4. 拖动文件与对话区分隔条调整宽度；左上角开关收起／展开 DSH 侧栏。字体跟随 DSH“设置 → 常规”的正文／代码字体与字号，插件正文直接使用宿主正文字号，次要说明和辅助文字分别约为其 93% 与 86%，标题约为 143%。
-5. 通过右侧尝试选择或“运行记录”恢复原方案与会话；DSH 原生历史仍保存这些对话。打开已关联会话时返回 TraceSpace，普通会话沿用原生页面。
+5. 通过右侧尝试选择或“运行记录”恢复原方案与会话；DSH 原生历史仍保存这些对话。DSH 新会话和历史保留原生页面，已关联会话通过“在 TraceSpace 中打开”按钮显式进入插件。
 
 ## 数据保存与恢复
 
