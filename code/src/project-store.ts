@@ -26,6 +26,14 @@ export async function changeProject(cwd: string, command: Command, revision: num
   return changeProjectBatch(cwd, [command], revision, author);
 }
 export async function changeProjectBatch(cwd: string, commands: readonly Command[], revision: number, author: 'user' | 'ai'): Promise<Project> {
+  return updateProject(cwd, (current) => {
+    if (current.revision !== revision) throw new Error('工作空间已变化，请刷新后重试。');
+    let next = current;
+    for (const command of commands) next = applyCommand(next, command, next.revision, author, randomUUID);
+    return next;
+  });
+}
+export async function updateProject(cwd: string, update: (current: Project) => Project): Promise<Project> {
   const root = await realpath(cwd);
   const previous = queues.get(root) ?? Promise.resolve();
   const operation = previous.catch(() => {}).then(async () => {
@@ -38,10 +46,9 @@ export async function changeProjectBatch(cwd: string, commands: readonly Command
     let temporary: string | undefined;
     try {
       const current = await readProject(root);
-      if (current.revision !== revision) throw new Error('工作空间已变化，请刷新后重试。');
-      let next = current;
-      for (const command of commands) next = applyCommand(next, command, next.revision, author, randomUUID);
+      const next = update(current);
       if (next === current) return current;
+      decodeProject(JSON.stringify(next));
       const serialized = `${JSON.stringify(next, null, 2)}\n`;
       if (Buffer.byteLength(serialized, 'utf8') > 6_000_000) throw new Error('首版项目快照超过 6MB，请减少对象内容；本次更改未保存。');
       temporary = join(directory, `${randomUUID()}.tmp`);
