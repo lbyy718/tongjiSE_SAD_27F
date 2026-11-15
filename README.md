@@ -59,7 +59,7 @@ DeepSeek Harness 负责模型与工具执行，TraceSpace 负责方案、权限�
 | [设计报告](HW2/设计方案/设计报告.md) | 三类架构、关键决策、设计模型、需求变更、UI/UX、风险及支持记录；同目录保存可编辑模型和图片 |
 | [插件可行性核查](HW2/设计依据/DSH模块化前端可行性核查.md) | 固定版本接口调查，连接后续验收记录 |
 | [工程说明](code/README.md) | 当前实现、获取构建、桌面启动和使用方法 |
-| [第一阶段验收](code/docs/phase1-verification.md) · [第二、三阶段验收](code/docs/phase2-3-verification.md) | 已有宿主显示、会话与持久化验证记录 |
+| [第一阶段验收](code/docs/archive/phase1-verification.md) · [第二、三阶段验收](code/docs/archive/phase2-3-verification.md) | 已有宿主显示、会话与持久化验证记录 |
 | [项目构想](HW1/Idea/Idea.md) | 项目定位、设计思路、概念界面、技术与计划；展示材料放 Idea 目录 |
 | [SRS](HW1/SRS/SRS.md) | 现行需求、双场景协作、全流程对话与授权；模型在 SRS 目录 |
 | [Assignment 1 双语版](HW1/作业要求/System%20Analysis%20%26%20Design%20Assignment_1.zh.dual.pdf) | 中英对照阅读版本；译文尚未完成校核，要求以英文原文为准 |
