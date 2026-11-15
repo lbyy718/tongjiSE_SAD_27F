@@ -5,8 +5,8 @@ import { mkdtemp, readFile, writeFile, readdir, unlink, rmdir } from 'node:fs/pr
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const { outputFiles: [bundle] } = await build({ absWorkingDir: root, stdin: { resolveDir: root, contents: "export * from './src/domain.ts'; export * from './src/project-store.ts';" }, bundle: true, platform: 'node', format: 'esm', write: false });
-const { emptyProject, applyCommand, planContext, readProject, changeProject, changeProjectBatch, importFile } = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
+const { outputFiles: [bundle] } = await build({ absWorkingDir: root, stdin: { resolveDir: root, contents: "export * from './src/domain.ts'; export * from './src/project-store.ts'; export * from './src/session-bridge.ts';" }, bundle: true, platform: 'node', format: 'esm', write: false });
+const { emptyProject, applyCommand, planContext, readProject, changeProject, changeProjectBatch, importFile, bindSession, prepareTurn, recordEvent } = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
 const act = (state, command) => applyCommand(state, command, state.revision, 'user');
 function seeded() {
   let state = act(emptyProject(), { type: 'plan.create', title: 'A' });
@@ -80,6 +80,21 @@ test('file-backed store preserves snapshots, rejects stale and rolls back batch 
     assert.equal(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'), prior);
     assert.deepEqual((await readdir(join(directory, '.tracespace'))).sort(), ['workspace.json']);
     await assert.rejects(importFile(directory, '../package.json'), /当前项目/);
+    state = await bindSession(directory, 'session-a', planId);
+    state = await prepareTurn(directory, 'session-a', 1, [{ id: 'message-a', text: '直接分析项目', at: '2026-11-15T00:00:00.000Z' }]);
+    const first = state.sessions[0].turns[0].planVersionId;
+    assert.equal(state.sessions[0].messages[0].text, '直接分析项目');
+    state = await changeProject(directory, { type: 'block.save', planId, blockId: state.blocks[0].id, title: '资料新版', content: '新版内容' }, state.revision, 'user');
+    state = await prepareTurn(directory, 'session-a', 2, [{ id: 'message-b', text: '继续修订', at: '2026-11-15T00:01:00.000Z' }]);
+    assert.notEqual(state.sessions[0].turns[1].planVersionId, first);
+    assert.equal(state.sessions[0].turns[0].planVersionId, first);
+    const revision = state.revision;
+    await recordEvent(directory, 'session-a', { seq: 5, type: 'tool/call', tool: 'read' });
+    await recordEvent(directory, 'session-a', { seq: 5, type: 'tool/call', tool: 'read' });
+    state = await readProject(directory);
+    assert.equal(state.sessions[0].events.length, 1);
+    assert.equal(state.revision, revision);
+    await assert.rejects(bindSession(directory, 'session-a', 'missing'), /方案不存在/);
   } finally {
     await unlink(join(directory, 'source.md'));
     await unlink(join(directory, '.tracespace', 'workspace.json'));

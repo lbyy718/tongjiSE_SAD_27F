@@ -15,7 +15,12 @@ export interface Member { blockId: string; versionId: string; x: number; y: numb
 export interface Relation { id: string; source: string; target: string; kind: RelationKind }
 export interface PlanVersion { id: string; number: number; savedAt: string; members: Member[]; relations: Relation[] }
 export interface Plan { id: string; title: string; parent?: { planId: string; versionId: string }; members: Member[]; relations: Relation[]; versions: PlanVersion[] }
-export interface Project { schema: 1; revision: number; blocks: Block[]; plans: Plan[]; categories?: Category[] }
+export interface TaskMessage { id: string; text: string; at: string }
+export interface TaskTurn { turn: number; planVersionId: string; messageIds: string[]; at: string }
+export interface TaskEvent { seq: number; type: string; turn?: number; tool?: string; callId?: string; status?: string }
+export interface FileAccess { callId: string; tool: string; kind: string; paths: string[]; at: string }
+export interface SessionTask { sessionId: string; planId: string; messages: TaskMessage[]; turns: TaskTurn[]; events: TaskEvent[]; accesses?: FileAccess[]; error?: string }
+export interface Project { schema: 1; revision: number; blocks: Block[]; plans: Plan[]; categories?: Category[]; sessions?: SessionTask[] }
 export type Command =
   | { type: 'category.create'; title: string }
   | { type: 'member.classify'; planId: string; blockId: string; role: MemberRole; categoryId?: string }
@@ -92,6 +97,22 @@ export function decodeProject(raw: string): Project {
     });
   }
   for (const plan of value.plans) if (plan.parent && !value.plans.find((item) => item.id === plan.parent!.planId)?.versions.some((version) => version.id === plan.parent!.versionId)) throw new Error('派生方案来源无效。');
+  if (value.sessions !== undefined && !Array.isArray(value.sessions)) throw new Error('任务会话记录无效。');
+  const sessionIds = new Set<string>();
+  for (const session of value.sessions ?? []) {
+    const plan = value.plans.find((item) => item.id === session.planId);
+    if (!plan || typeof session.sessionId !== 'string' || sessionIds.has(session.sessionId) || !Array.isArray(session.messages) || !Array.isArray(session.turns) || !Array.isArray(session.events)) throw new Error('任务会话记录无效。');
+    sessionIds.add(session.sessionId);
+    const messages = new Set<string>();
+    for (const message of session.messages) {
+      if (typeof message.id !== 'string' || messages.has(message.id) || !Number.isFinite(Date.parse(message.at))) throw new Error('任务消息记录无效。');
+      content(message.text); messages.add(message.id);
+    }
+    for (const turn of session.turns) if (!Number.isSafeInteger(turn.turn) || !plan.versions.some((version) => version.id === turn.planVersionId) || !Array.isArray(turn.messageIds) || !turn.messageIds.every((id) => messages.has(id)) || !Number.isFinite(Date.parse(turn.at))) throw new Error('任务轮次记录无效。');
+    for (const event of session.events) if (!Number.isSafeInteger(event.seq) || event.seq < 0 || typeof event.type !== 'string') throw new Error('任务事件引用无效。');
+    if (session.accesses !== undefined && !Array.isArray(session.accesses)) throw new Error('文件访问记录无效。');
+    for (const access of session.accesses ?? []) if (typeof access.callId !== 'string' || typeof access.tool !== 'string' || typeof access.kind !== 'string' || !Array.isArray(access.paths) || !access.paths.every((path) => typeof path === 'string') || !Number.isFinite(Date.parse(access.at))) throw new Error('文件访问记录无效。');
+  }
   return value;
 }
 
