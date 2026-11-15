@@ -2,13 +2,13 @@ import type { HostSessions } from './host-contract';
 import { addRun, type Run, type WorkspaceRepo } from './workspace';
 
 /** Keep a successful DSH creation recoverable if the subsequent local write fails. */
-export function runController(repo: WorkspaceRepo, sessions: HostSessions) {
+export function runController(repo: WorkspaceRepo, sessions: HostSessions, rename?: (sessionId: string, title: string) => Promise<void>) {
   let busy = false;
   let pending: Omit<Run, 'observations'> | undefined;
   return {
     get busy() { return busy; },
     get pending() { return pending !== undefined; },
-    async start(versionId?: string) {
+    async start(versionId?: string, workspace?: { workspaceId: string; cwd: string }) {
       if (busy) throw new Error('正在创建运行，请稍候。');
       busy = true;
       try {
@@ -19,14 +19,20 @@ export function runController(repo: WorkspaceRepo, sessions: HostSessions) {
           }
           const id = crypto.randomUUID();
           let sessionId: string;
-          try { sessionId = await sessions.create(); }
+          try { sessionId = await sessions.create(workspace); }
           catch { throw new Error('DSH 未能创建会话。请检查宿主连接后重试；本次未写入运行记录。'); }
-          pending = { id, versionId, sessionId, createdAt: new Date().toISOString() };
+          pending = { id, versionId, sessionId, createdAt: new Date().toISOString(), ...(workspace ?? {}), contextPrepared: false };
         }
         const entry = pending;
         const next = repo.update((current) => addRun(current, entry));
         pending = undefined;
-        return { data: next, runId: entry.id };
+        let warning = '';
+        if (rename) {
+          const index = next.versions.findIndex((version) => version.id === entry.versionId);
+          try { await rename(entry.sessionId, `[TraceSpace] ${next.versions[index].title} · v${index + 1}`); }
+          catch { warning = '尝试已保存，会话标题设置失败，可在 DSH 中重命名。'; }
+        }
+        return { data: next, runId: entry.id, warning };
       } finally {
         busy = false;
       }

@@ -10,10 +10,11 @@ const { outputFiles: [bundle] } = await build({
     export * from './src/client/workspace.ts';
     export * from './src/client/run-controller.ts';
     export * from './src/client/session-lease.ts';
+    export * from './src/client/materials.ts';
   ` },
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { workspaceRepo, saveVersion, addRun, observeSession, formatContext, STORAGE_KEY, runController, retainRunSession } =
+const { workspaceRepo, saveVersion, addRun, observeSession, formatContext, STORAGE_KEY, runController, retainRunSession, materialPaths, materialNotes, materialContext } =
   await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
 
 const at = '2026-11-09T12:00:00.000Z';
@@ -164,6 +165,32 @@ test('switching while opening aborts the lease and ignores late readiness', asyn
   assert.equal(item.signal.aborted, true);
   assert.deepEqual(item.events, []);
   assert.equal(item.released(), 1);
+});
+
+test('materials preserve notes, deduplicate paths and support batch removal', () => {
+  const context = materialContext(['docs/a.md', 'docs/b.md', 'docs/a.md'], 'Only cite the sources');
+  assert.deepEqual(materialPaths(context), ['docs/a.md', 'docs/b.md']);
+  assert.equal(materialNotes(context), 'Only cite the sources');
+  assert.equal(materialContext(materialPaths(context).filter((path) => path !== 'docs/a.md'), materialNotes(context)), '文件：docs/b.md\nOnly cite the sources');
+});
+
+test('attempt records workspace and prepares a recognizable native title', async () => {
+  let created;
+  let named;
+  const controller = runController(seeded(), { async create(options) { created = options; return 'session-a'; } }, async (id, title) => { named = [id, title]; });
+  const result = await controller.start('v1', { workspaceId: 'workspace-a', cwd: 'D:/project' });
+  assert.deepEqual(created, { workspaceId: 'workspace-a', cwd: 'D:/project' });
+  assert.deepEqual(named, ['session-a', '[TraceSpace] Plan A · v1']);
+  assert.equal(result.data.runs[0].contextPrepared, false);
+  assert.equal(result.data.runs[0].workspaceId, 'workspace-a');
+});
+
+test('title failure preserves the created attempt and returns a warning', async () => {
+  const repo = seeded();
+  const controller = runController(repo, { async create() { return 'session-a'; } }, async () => { throw new Error('offline'); });
+  const result = await controller.start('v1');
+  assert.equal(repo.read().runs.length, 1);
+  assert.match(result.warning, /标题设置失败/);
 });
 
 test('failed and mismatched leases do not bind and release exactly once', async () => {

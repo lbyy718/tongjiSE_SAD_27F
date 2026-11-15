@@ -24,7 +24,8 @@ function load() {
   const requested = [];
   const plugin = rows[0].factory((id) => {
     requested.push(id);
-    assert.ok(['react', 'react/jsx-runtime'].includes(id));
+    assert.ok(['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'].includes(id));
+    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { MarkdownText: () => null, CodeBlock: () => null, languageForPath: () => 'text' };
     return require(id);
   });
   return { plugin, requested };
@@ -39,7 +40,7 @@ function register(plugin) {
     register(options, component) { registrations.push({ options, component }); },
   } });
   assert.equal(registrations.length, 0, 'must wait for the slot declaration lifetime');
-  assert.deepEqual(lifetimes.map((row) => row.slot), ['main', slot, 'sidebar.panellist']);
+  assert.deepEqual(lifetimes.map((row) => row.slot), ['main', slot, 'sidebar.panellist', 'conversation.session.header.actions']);
   for (const lifetime of lifetimes) lifetime.setup();
   return registrations;
 }
@@ -47,13 +48,13 @@ function register(plugin) {
 test('lazy factory loads with only host React externals', () => {
   const { plugin, requested } = load();
   assert.equal(typeof plugin.apply, 'function');
-  assert.deepEqual(Array.from(plugin.inject), ['slots', 'sessions']);
+  assert.deepEqual(Array.from(plugin.inject), ['slots', 'sessions', 'workspaces', 'remote', 'remote.workspaceFiles', 'layout', 'uiWorkspace']);
   assert.ok(requested.includes('react/jsx-runtime'));
 });
 
 test('main and sidebar share a panel id; conversation is a session-scoped child', () => {
   const entries = register(load().plugin);
-  assert.equal(entries.length, 3);
+  assert.equal(entries.length, 4);
   const [page, session, sidebar] = entries.map((entry) => entry.options);
   assert.equal(page.name, 'main');
   assert.equal(page.key, 'tracespace');
@@ -71,8 +72,8 @@ test('initial page has no session and does not create one or enable the run butt
   assert.match(html, /任务工作空间/);
   assert.match(html, /不会发送消息/);
   assert.match(html, /<style>/);
-  assert.match(html, /<button[^>]*disabled[^>]*>创建运行<\/button>/);
-  assert.match(html, /还没有运行/);
+  assert.match(html, /<button[^>]*disabled[^>]*>开始尝试<\/button>/);
+  assert.match(html, /让方案进入一次尝试/);
 });
 
 function renderSession(patch = {}) {
@@ -104,12 +105,12 @@ test('removed session disables context insertion and does not mount a substitute
   const { html, calls } = renderSession({ removed: true });
   assert.deepEqual(calls, []);
   assert.match(html, /不会自动替换会话/);
-  assert.match(html, /<button[^>]*disabled[^>]*>将快照上下文插入草稿<\/button>/);
+  assert.match(html, /<button[^>]*disabled[^>]*>补充方案上下文到草稿<\/button>/);
 });
 
 test('manifest exports, host entry and bundle patch are present', async () => {
   assert.equal(pkg.dsh.client.platform, 'web');
-  assert.equal(pkg.engines.dsh, '=0.2.2-rc.1');
+  assert.equal(pkg.engines.dsh, undefined);
   for (const id of ['dsh-api-session-controller', 'dsh-client-ui-session', 'dsh-client-ui-conversation']) {
     assert.ok(pkg.dsh.client.inject.includes(`@deepseek-ai/${id}`));
   }
@@ -127,7 +128,8 @@ test('embedded page owns its viewport and scrolling; preview defines its own hei
   const ownRoot = css.match(/^\.ts-app\s*\{([^}]+)\}/)?.[1] || '';
   assert.match(ownRoot, /(?:^|;)\s*height:\s*100%\s*;/);
   assert.match(ownRoot, /min-height:\s*0\s*;/);
-  assert.match(ownRoot, /overflow:\s*auto\s*;/);
+  assert.match(ownRoot, /overflow:\s*hidden\s*;/);
+  assert.match(css, /\.ts-native-chat\s*\{[^}]*flex:\s*1\s*;/);
   assert.doesNotMatch(css, /(?:^|\})\s*(?:html|body|#root)\b/m);
   const preview = await readFile(new URL('index.html', root), 'utf8');
   assert.match(preview, /id="root" style="height:100%"/);
