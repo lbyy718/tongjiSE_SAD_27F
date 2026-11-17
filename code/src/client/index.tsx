@@ -1,6 +1,6 @@
 import { projectContribution } from '../remote';
 import { decodeProject, type Command } from '../domain';
-import type { ProjectApi } from './ProjectCanvas';
+import type { ProjectApi } from '../project-api';
 import { App } from './App';
 import { SessionSeat } from './Conversation';
 import { SESSION_SLOT, type HostContext, type MainSeatProps } from './host-contract';
