@@ -13,7 +13,7 @@ export function retainRunSession(
     held?.release();
   };
   try {
-    reference = sessions.retain(sessionId, { source: 'tracespace', signal: abort.signal });
+    reference = sessions.retain(sessionId, { source: 'tracespace', facets: { conversation: true }, signal: abort.signal });
     const held = reference;
     void held.ready.then(() => {
       if (!abort.signal.aborted && held.sessionId === sessionId) ready(held);

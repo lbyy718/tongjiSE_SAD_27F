@@ -1,117 +1,529 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  branchStatusLabel,
+  type Branch,
+  type DiskDocStatus,
+  type DocumentRecord,
+  type Project,
+} from '../domain';
 import type { MainSeatProps, WorkspaceFiles } from './host-contract';
 
-interface Entry { path: string; name: string; meta: { kind: 'file' | 'directory' | 'other' } }
-export interface FilePreview { path: string; text: string; eof: boolean }
-const SelectionContext = createContext<{ selected: readonly string[]; toggle: (path: string) => void }>({ selected: [], toggle: () => {} });
-function FileSelection({ entry }: { entry: Entry }) {
-  const selection = useContext(SelectionContext);
-  if (entry.meta?.kind !== 'file') return null;
-  return <input type="checkbox" className="ts-file-check" aria-label={`选择文件 ${entry.path}`} checked={selection.selected.includes(entry.path)} onChange={() => selection.toggle(entry.path)} />;
+interface TreeEntry {
+  path: string;
+  name: string;
+  meta: { kind: 'file' | 'directory' | 'other'; hidden?: boolean };
 }
-const TREE_OPTIONS = { fallback: null, slots: { accessory: FileSelection } };
 
-export function FileBrowser({ files, seat, sessionId, current, onPreview, onReference, references = [], onRemove, onCollapse }: {
-  files?: WorkspaceFiles; seat?: MainSeatProps; sessionId?: string; current?: string; onCollapse?: () => void;
-  onPreview: (preview: FilePreview) => void; onReference: (paths: readonly string[]) => void;
-  references?: readonly string[]; onRemove?: (paths: readonly string[]) => void;
+export type SidePanelTab = 'files' | 'search' | 'settings';
+
+export interface SearchJumpTarget {
+  kind: 'branch' | 'star' | 'turn' | 'doc';
+  branchId?: string;
+  turn?: number;
+  seq?: number;
+  docId?: string;
+}
+
+interface FileAccessoryCtx {
+  docByPath: ReadonlyMap<string, DocumentRecord>;
+  diskByDocId: ReadonlyMap<string, DiskDocStatus>;
+  activeBranch?: Branch;
+  onAttachPath: (path: string) => void;
+  onDetachDoc: (doc: DocumentRecord) => void;
+  onCiteDoc: (doc: DocumentRecord, versionNumber: number) => void;
+}
+
+const FileAccessoryContext = createContext<FileAccessoryCtx>({
+  docByPath: new Map(),
+  diskByDocId: new Map(),
+  onAttachPath: () => {},
+  onDetachDoc: () => {},
+  onCiteDoc: () => {},
+});
+
+/** Module-scope accessory component so DSH's sidebar.files.tree factory never redraws unnecessarily. */
+function TraceSpaceFileAccessory({ entry }: { entry: TreeEntry }) {
+  const { docByPath, diskByDocId, activeBranch, onAttachPath, onDetachDoc, onCiteDoc } = useContext(FileAccessoryContext);
+  if (entry.meta?.kind !== 'file') return null;
+
+  const doc = docByPath.get(entry.path);
+  const lockedVer = doc && activeBranch ? activeBranch.docLocks[doc.id] : undefined;
+  const disk = doc ? diskByDocId.get(doc.id) : undefined;
+  const isDirty = Boolean(disk && disk.exists && disk.matchedVersion === undefined);
+  const isBehind = Boolean(doc && lockedVer && disk?.matchedVersion && disk.matchedVersion !== lockedVer);
+
+  return (
+    <span className="ts-native-tree-acc" onClick={(e) => e.stopPropagation()}>
+      <span className="ts-tree-badges">
+        {doc?.aiGenerated && <span className="ts-ai-tag">AI</span>}
+        {isDirty && <span className="ts-dirty-tag" title="外部编辑器已改盘，尚未存为新快照">已变更</span>}
+        {!isDirty && isBehind && (
+          <span className="ts-ver-badge stale" title={`本分支锁 v${lockedVer}，磁盘为 v${disk?.matchedVersion}`}>
+            v{lockedVer}≠盘
+          </span>
+        )}
+        {!isDirty && !isBehind && lockedVer && (
+          <span className={`ts-ver-badge ${lockedVer > 1 ? 'v2' : ''}`}>v{lockedVer}</span>
+        )}
+      </span>
+      <span className="ts-tree-hover-acts">
+        {!lockedVer && activeBranch && (
+          <button type="button" className="ts-mini-btn" title="挂载到当前分支" onClick={() => onAttachPath(entry.path)}>
+            挂载
+          </button>
+        )}
+        {lockedVer && activeBranch && doc && (
+          <button
+            type="button"
+            className="ts-mini-btn"
+            title="从当前分支移出挂载（保留硬盘原文件与历史快照）"
+            onClick={() => onDetachDoc(doc)}
+          >
+            移出
+          </button>
+        )}
+        {doc && (
+          <button
+            type="button"
+            className="ts-mini-btn"
+            title="插入 @ 文档版本引用到输入框"
+            onClick={() => onCiteDoc(doc, lockedVer ?? doc.versions.length)}
+          >
+            @
+          </button>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const TREE_OPTIONS = { fallback: null, slots: { accessory: TraceSpaceFileAccessory } };
+
+export function FileBrowser({
+  activeTab,
+  seat,
+  files,
+  sessionId,
+  currentPath,
+  project,
+  diskStatuses,
+  activeBranch,
+  location,
+  onOpenDoc,
+  onOpenPreviewFile,
+  onAttachPath,
+  onDetachDoc,
+  onCiteDoc,
+  onCreateDoc,
+  onJumpSearch,
+  onCollapse,
+}: {
+  activeTab: SidePanelTab;
+  seat?: MainSeatProps;
+  files?: WorkspaceFiles;
+  sessionId?: string;
+  currentPath?: string;
+  project: Project;
+  diskStatuses: readonly DiskDocStatus[];
+  activeBranch?: Branch;
+  location: string;
+  onOpenDoc: (docId: string) => void;
+  onOpenPreviewFile: (path: string, text: string) => void;
+  onAttachPath: (path: string) => void;
+  onDetachDoc: (doc: DocumentRecord) => void;
+  onCiteDoc: (doc: DocumentRecord, versionNumber: number) => void;
+  onCreateDoc: () => void;
+  onJumpSearch: (target: SearchJumpTarget) => void;
+  onCollapse: () => void;
 }) {
-  const [entries, setEntries] = useState<readonly Entry[]>([]);
+  const [entries, setEntries] = useState<readonly TreeEntry[]>([]);
   const [expanded, setExpanded] = useState<readonly string[]>([]);
-  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [filterText, setFilterText] = useState('');
+  const [scope, setScope] = useState<'all' | 'branch'>('all');
   const [showHidden, setShowHidden] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState('');
   const lifetime = useRef<AbortController | undefined>(undefined);
-  const opened = useRef(0);
-  const [selected, setSelected] = useState<readonly string[]>([]);
-  const [menu, setMenu] = useState<{ paths: readonly string[]; entry: Entry; x: number; y: number }>();
-  const menuRef = useRef<HTMLDivElement>(null);
-  function select(path: string) { setSelected((value) => value.includes(path) ? value.filter((item) => item !== path) : [...value, path]); }
-  useEffect(() => {
-    if (!menu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    const close = (event: globalThis.PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(undefined); };
-    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') setMenu(undefined); };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
-  }, [menu]);
-  function menuProps(entry: Entry) {
-    return { onContextMenu: (event: import('react').MouseEvent) => {
-      if (entry.meta?.kind !== 'file') return;
-      event.preventDefault();
-      const bounds = event.currentTarget.closest('.ts-app')?.getBoundingClientRect();
-      const left = bounds?.left ?? 0;
-      const top = bounds?.top ?? 0;
-      const width = bounds?.width ?? window.innerWidth;
-      const height = bounds?.height ?? window.innerHeight;
-      setMenu({ paths: selected.includes(entry.path) ? selected : [entry.path], entry, x: Math.max(8, Math.min(event.clientX - left, width - 250)), y: Math.max(8, Math.min(event.clientY - top, height - 180)) });
-    } };
-  }
 
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
-    setEntries([]); setExpanded([]); setError('');
+    setError('');
     if (files && sessionId) {
       setLoading(true);
-      files.list(sessionId, '.', controller.signal).then((result) => {
-        if (controller.signal.aborted) return;
-        setEntries(result.entries.map((entry) => ({ path: entry.name, name: entry.name, meta: { kind: entry.type } })));
-        if (result.truncated) setError('目录较大，当前显示部分条目。');
-      }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(String(cause instanceof Error ? cause.message : cause)); })
-        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    } else setLoading(false);
-    return () => { controller.abort(); opened.current++; };
-  }, [files, sessionId, refresh]);
+      files
+        .list(sessionId, '.', controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setEntries(
+            result.entries.map((e) => ({
+              path: e.name,
+              name: e.name,
+              meta: { kind: e.type, hidden: e.name.startsWith('.') },
+            })),
+          );
+          if (result.truncated) setError('目录条目较多，已截断显示。');
+        })
+        .catch((cause: unknown) => {
+          if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    } else {
+      const map = new Map<string, TreeEntry>();
+      for (const doc of project.documents) {
+        const parts = doc.path.split('/');
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dirPath = parts.slice(0, i + 1).join('/');
+          map.set(dirPath, { path: dirPath, name: parts[i], meta: { kind: 'directory' } });
+        }
+        map.set(doc.path, { path: doc.path, name: parts.at(-1)!, meta: { kind: 'file' } });
+      }
+      setEntries([...map.values()]);
+      setExpanded([...new Set([...map.values()].filter((e) => e.meta.kind === 'directory').map((e) => e.path))]);
+      setLoading(false);
+    }
+    return () => controller.abort();
+  }, [files, sessionId, refreshTick, project.documents.length]);
 
-  async function toggle(entry: Entry, show: boolean) {
-    if (!show) { setExpanded((value) => value.filter((path) => path !== entry.path)); return; }
-    setExpanded((value) => [...new Set([...value, entry.path])]);
+  const docByPath = useMemo(() => new Map(project.documents.map((d) => [d.path, d])), [project.documents]);
+  const diskByDocId = useMemo(() => new Map(diskStatuses.map((s) => [s.docId, s])), [diskStatuses]);
+
+  async function toggleDir(entry: TreeEntry, show: boolean) {
+    if (!show) {
+      setExpanded((prev) => prev.filter((p) => p !== entry.path));
+      return;
+    }
+    setExpanded((prev) => [...new Set([...prev, entry.path])]);
     const signal = lifetime.current?.signal;
     if (!files || !sessionId || !signal) return;
     try {
       const result = await files.list(sessionId, entry.path, signal);
       if (signal.aborted) return;
-      const children = result.entries.map((child) => ({ path: `${entry.path}/${child.name}`, name: child.name, meta: { kind: child.type } }));
-      setEntries((value) => [...value.filter((item) => item.path.slice(0, item.path.lastIndexOf('/')) !== entry.path), ...children]);
-      if (result.truncated) setError('目录较大，当前显示部分条目。');
-    } catch (cause) { if (!signal.aborted) setError(cause instanceof Error ? cause.message : String(cause)); }
+      const children: TreeEntry[] = result.entries.map((c) => ({
+        path: `${entry.path}/${c.name}`,
+        name: c.name,
+        meta: { kind: c.type, hidden: c.name.startsWith('.') },
+      }));
+      setEntries((prev) => [
+        ...prev.filter((item) => item.path.slice(0, item.path.lastIndexOf('/')) !== entry.path),
+        ...children,
+      ]);
+    } catch (cause) {
+      if (!signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
-  async function open(entry: Entry) {
-    const signal = lifetime.current?.signal;
-    if (!files || !sessionId || !signal) return;
-    const request = ++opened.current;
-    setLoading(true); setError('');
+  async function openEntry(entry: TreeEntry) {
+    if (entry.meta.kind === 'directory') {
+      await toggleDir(entry, !expanded.includes(entry.path));
+      return;
+    }
+    const tracked = docByPath.get(entry.path);
+    if (tracked) {
+      onOpenDoc(tracked.id);
+      return;
+    }
+    if (!files || !sessionId) return;
     try {
-      const result = await files.read(sessionId, entry.path, { offset: 1, limit: 300 }, signal);
-      if (!signal.aborted && request === opened.current) onPreview({ path: entry.path, text: result.text, eof: result.eof });
-    } catch (cause) { if (!signal.aborted && request === opened.current) setError(cause instanceof Error ? cause.message : String(cause)); }
-    finally { if (!signal.aborted && request === opened.current) setLoading(false); }
+      setLoading(true);
+      const res = await files.read(sessionId, entry.path, { offset: 1, limit: 400 }, lifetime.current?.signal);
+      onOpenPreviewFile(entry.path, res.text);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
   }
 
-  const visibleEntries = entries.filter((entry) => (showHidden || !entry.path.split('/').some((part) => part.startsWith('.'))) && (!search.trim() || entry.path.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()) || entries.some((child) => child.path.startsWith(`${entry.path}/`) && child.path.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))));
-  const tree = seat?.renderFactorySlot?.('sidebar.files.tree', {
-    root: '', entries: visibleEntries, expanded, current, onToggle: toggle, onOpen: open,
-    rowTriggerProps: menuProps,
-    canOpen: (entry: Entry) => entry.meta?.kind === 'file',
-  }, TREE_OPTIONS);
-  return <>
-    <div className="ts-pane-heading"><strong>项目文件</strong><div><button className="ts-icon-button" title="刷新文件" aria-label="刷新文件" onClick={() => setRefresh((value) => value + 1)}>↻</button>{onCollapse && <button className="ts-icon-button" title="收起文件区" aria-label="收起文件区" onClick={onCollapse}>‹</button>}</div></div>
-    <div className="ts-file-search"><input type="search" aria-label="筛选已加载文件" placeholder="筛选文件" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="ts-icon-button" aria-label={showHidden ? '隐藏系统文件' : '显示隐藏文件'} title={showHidden ? '隐藏系统文件' : '显示隐藏文件'} aria-pressed={showHidden} onClick={() => setShowHidden((value) => !value)}>···</button></div>
-    {loading && <p className="ts-note" role="status">正在读取…</p>}
-    {error && <p className="ts-error" role="alert">{error}</p>}
-    {!sessionId && <div className="ts-placeholder"><span>▤</span><p>选择已有工作区以浏览文件。</p><small>工作区需有一个可读取的 DSH 会话。</small></div>}
-    {sessionId && !files && <p className="ts-note">当前环境未连接宿主文件服务。</p>}
-    <div className="ts-file-batch"><span>已选 {selected.length} 项</span><button className="ts-button" disabled={!selected.length} onClick={() => onReference(selected)}>加入材料</button><button className="ts-icon-button" aria-label="清除文件选择" disabled={!selected.length} onClick={() => setSelected([])}>×</button></div>
-    <SelectionContext.Provider value={{ selected, toggle: select }}><div className="ts-file-tree">{tree ?? visibleEntries.filter((entry) => {
+  const treeEntries = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (scope === 'branch') {
+      const lockedDocs = Object.keys(activeBranch?.docLocks ?? {})
+        .map((id) => project.documents.find((d) => d.id === id))
+        .filter((d): d is DocumentRecord => Boolean(d))
+        .filter((d) => !q || d.path.toLowerCase().includes(q) || d.title.toLowerCase().includes(q));
+      return lockedDocs.map((d): TreeEntry => ({
+        path: d.path,
+        name: d.path.split('/').at(-1) || d.title,
+        meta: { kind: 'file' },
+      }));
+    }
+
+    return entries.filter((entry) => {
+      if (!showHidden && entry.path.split('/').some((p) => p.startsWith('.'))) return false;
+      if (!q) return true;
+      const matchSelf = entry.path.toLowerCase().includes(q);
+      const matchChild =
+        entry.meta.kind === 'directory' &&
+        entries.some((child) => child.path.startsWith(`${entry.path}/`) && child.path.toLowerCase().includes(q));
+      return matchSelf || matchChild;
+    });
+  }, [entries, showHidden, scope, activeBranch, project.documents, filterText]);
+
+  const effectiveExpanded = useMemo(() => {
+    if (scope === 'branch' || filterText.trim()) {
+      const dirs = new Set<string>(expanded);
+      for (const entry of treeEntries) {
+        const parts = entry.path.split('/');
+        for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+      }
+      return [...dirs];
+    }
+    return expanded;
+  }, [scope, filterText, expanded, treeEntries]);
+
+  const accessoryValue = useMemo<FileAccessoryCtx>(
+    () => ({ docByPath, diskByDocId, activeBranch, onAttachPath, onDetachDoc, onCiteDoc }),
+    [docByPath, diskByDocId, activeBranch, onAttachPath, onDetachDoc, onCiteDoc],
+  );
+
+  const searchHits = useMemo(() => {
+    const q = globalQuery.trim().toLowerCase();
+    const hits: Array<{
+      key: string;
+      badge: string;
+      badgeKind: 'star' | 'branch' | 'turn' | 'doc';
+      title: string;
+      body: string;
+      target: SearchJumpTarget;
+    }> = [];
+
+    for (const branch of project.branches) {
+      if (!q || branch.title.toLowerCase().includes(q) || branch.summary.toLowerCase().includes(q)) {
+        hits.push({
+          key: `b-${branch.id}`,
+          badge: `分支 · ${branchStatusLabel[branch.status]}`,
+          badgeKind: 'branch',
+          title: branch.title,
+          body: branch.summary || '点击切换至该分支',
+          target: { kind: 'branch', branchId: branch.id },
+        });
+      }
+      for (const star of branch.starredTurns) {
+        if (
+          !q ||
+          star.starTitle.toLowerCase().includes(q) ||
+          (star.question ?? '').toLowerCase().includes(q) ||
+          (star.answer ?? '').toLowerCase().includes(q)
+        ) {
+          hits.push({
+            key: `s-${branch.id}-${star.turn}`,
+            badge: `★ 标星 · ${branch.title} #${star.turn}`,
+            badgeKind: 'star',
+            title: star.starTitle,
+            body: star.answer || star.question || '点击跳回该标星轮次',
+            target: { kind: 'star', branchId: branch.id, turn: star.turn, seq: star.seq },
+          });
+        }
+      }
+      if (q) {
+        for (const snap of branch.turnSnapshots) {
+          if (
+            (snap.question ?? '').toLowerCase().includes(q) ||
+            (snap.answer ?? '').toLowerCase().includes(q)
+          ) {
+            hits.push({
+              key: `t-${branch.id}-${snap.turn}`,
+              badge: `对话 · ${branch.title} #${snap.turn}`,
+              badgeKind: 'turn',
+              title: snap.question?.slice(0, 48) || `第 ${snap.turn} 轮`,
+              body: snap.answer || snap.question || '',
+              target: { kind: 'turn', branchId: branch.id, turn: snap.turn, seq: snap.seq },
+            });
+          }
+        }
+      }
+    }
+
+    for (const doc of project.documents) {
+      const latest = doc.versions.at(-1);
+      if (
+        !q ||
+        doc.path.toLowerCase().includes(q) ||
+        doc.title.toLowerCase().includes(q) ||
+        (latest?.content ?? '').toLowerCase().includes(q)
+      ) {
+        hits.push({
+          key: `d-${doc.id}`,
+          badge: `文档 · v${doc.versions.length}`,
+          badgeKind: 'doc',
+          title: doc.path,
+          body: (latest?.content ?? '').replace(/\s+/g, ' ').slice(0, 120),
+          target: { kind: 'doc', docId: doc.id },
+        });
+      }
+    }
+
+    return hits.slice(0, 60);
+  }, [globalQuery, project]);
+
+  if (activeTab === 'search') {
+    return (
+      <div className="ts-side-panel">
+        <div className="ts-pane-head">
+          <span className="ts-pane-title">跨分支全局检索</span>
+          <button type="button" className="ts-icon-btn" title="收起侧板" onClick={onCollapse}>‹</button>
+        </div>
+        <div className="ts-side-tools">
+          <input
+            type="search"
+            className="ts-input"
+            placeholder="搜索分支、标星结论、对话与文档…"
+            value={globalQuery}
+            onChange={(e) => setGlobalQuery(e.target.value)}
+          />
+        </div>
+        <div className="ts-side-list">
+          {searchHits.length === 0 ? (
+            <p className="ts-muted-empty">未找到匹配结果。</p>
+          ) : (
+            searchHits.map((hit) => (
+              <button
+                type="button"
+                key={hit.key}
+                className="ts-search-hit"
+                onClick={() => onJumpSearch(hit.target)}
+              >
+                <div className="ts-hit-head">
+                  <span className={`ts-hit-kind ${hit.badgeKind}`}>{hit.badge}</span>
+                </div>
+                <div className="ts-hit-title">{hit.title}</div>
+                {hit.body && <div className="ts-hit-body">{hit.body}</div>}
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 'settings') {
+    return (
+      <div className="ts-side-panel">
+        <div className="ts-pane-head">
+          <span className="ts-pane-title">项目设置与 AI 权限</span>
+          <button type="button" className="ts-icon-btn" title="收起侧板" onClick={onCollapse}>‹</button>
+        </div>
+        <div className="ts-side-list ts-settings-body">
+          <div className="ts-setting-card">
+            <div className="ts-setting-title">L1 本地快照存储（零 Git 冲突）</div>
+            <p className="ts-setting-desc">工作区文件保持真实落盘，版本快照存于 <code>.tracespace/workspace.json</code>（schema v3），不修改用户 Git 历史。</p>
+            <div className="ts-setting-meta" title={location}>{location || '等待连接 DSH 工作区'}</div>
+          </div>
+          <div className="ts-setting-card">
+            <div className="ts-setting-title">人机共治 · AI 工具能力</div>
+            <ul className="ts-setting-list">
+              <li>只读检索：跨分支查标星、历史轮次与文档 Diff（静默自动）</li>
+              <li>轻整理：自动维护分支概要、标星短标题与文档演进链</li>
+              <li>文档落盘：<code>write_or_update_doc</code> 真实写盘并登记新快照</li>
+              <li>分叉提议：回复下方生成一键确认分叉按钮</li>
+            </ul>
+          </div>
+          <div className="ts-setting-card">
+            <div className="ts-setting-title">模型与审批</div>
+            <p className="ts-setting-desc">大模型选择、密钥凭据与原生工具审批均复用 DSH 宿主设置。</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const nativeTree = seat?.renderFactorySlot?.(
+    'sidebar.files.tree',
+    {
+      root: '',
+      entries: treeEntries,
+      expanded: effectiveExpanded,
+      current: currentPath,
+      highlight: filterText.trim() || undefined,
+      onToggle: (entry: TreeEntry, show: boolean) => void toggleDir(entry, show),
+      onOpen: (entry: TreeEntry) => void openEntry(entry),
+      canOpen: (entry: TreeEntry) => entry.meta?.kind === 'file',
+    },
+    TREE_OPTIONS,
+  );
+
+  const fallbackVisible = treeEntries
+    .filter((entry) => {
       const parent = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '';
-      return !parent || expanded.includes(parent);
-    }).sort((a, b) => a.meta.kind === b.meta.kind ? a.path.localeCompare(b.path) : a.meta.kind === 'directory' ? -1 : 1).map((entry) => <div className="ts-file-fallback" key={entry.path} {...menuProps(entry)}><button className="ts-file-row" style={{ paddingLeft: 10 + entry.path.split('/').length * 10 }} onClick={() => entry.meta.kind === 'directory' ? void toggle(entry, !expanded.includes(entry.path)) : void open(entry)} disabled={entry.meta.kind === 'other'} title={entry.path}><span>{entry.meta.kind === 'directory' ? expanded.includes(entry.path) ? '▾' : '▸' : '·'}</span>{entry.name}</button><FileSelection entry={entry} /></div>)}</div></SelectionContext.Provider>
-    {current && <div className="ts-file-actions"><span title={current}>{current.split('/').at(-1)}</span><button className="ts-button" onClick={() => onReference([current])}>加入材料</button></div>}
-    {menu && <div ref={menuRef} className="ts-file-menu" role="menu" aria-label="文件材料操作" style={{ left: menu.x, top: menu.y }}><button role="menuitem" onClick={() => { onReference(menu.paths); setMenu(undefined); }}>加入方案材料{menu.paths.length > 1 ? ` (${menu.paths.length})` : ''}</button><button role="menuitem" disabled={!menu.paths.some((path) => references.includes(path))} onClick={() => { onRemove?.(menu.paths); setMenu(undefined); }}>从方案移除引用</button><button role="menuitem" onClick={() => { void open(menu.entry); setMenu(undefined); }}>预览文件</button></div>}
-  </>;
+      return !parent || effectiveExpanded.includes(parent);
+    })
+    .sort((a, b) => {
+      const pa = a.path.includes('/') ? a.path.slice(0, a.path.lastIndexOf('/')) : '';
+      const pb = b.path.includes('/') ? b.path.slice(0, b.path.lastIndexOf('/')) : '';
+      if (pa === pb && a.meta.kind !== b.meta.kind) return a.meta.kind === 'directory' ? -1 : 1;
+      return a.path.localeCompare(b.path);
+    });
+
+  return (
+    <div className="ts-side-panel">
+      <div className="ts-pane-head">
+        <span className="ts-pane-title">项目文件</span>
+        <div className="ts-head-acts">
+          <button type="button" className="ts-icon-btn" title="新建落盘文档" onClick={onCreateDoc}>+</button>
+          <button type="button" className="ts-icon-btn" title="刷新目录" onClick={() => setRefreshTick((v) => v + 1)}>↻</button>
+          <button type="button" className="ts-icon-btn" title="收起侧板" onClick={onCollapse}>‹</button>
+        </div>
+      </div>
+      <div className="ts-side-tools">
+        <div className="ts-search-row">
+          <input
+            type="search"
+            className="ts-input"
+            placeholder="筛选文件…"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+          />
+          <button
+            type="button"
+            className={`ts-icon-btn ${showHidden ? 'active' : ''}`}
+            title={showHidden ? '隐藏点文件' : '显示隐藏文件'}
+            onClick={() => setShowHidden((v) => !v)}
+          >
+            ···
+          </button>
+        </div>
+        <div className="ts-seg">
+          <button type="button" className={scope === 'all' ? 'active' : ''} onClick={() => setScope('all')}>全部文件</button>
+          <button type="button" className={scope === 'branch' ? 'active' : ''} onClick={() => setScope('branch')}>当前分支已用</button>
+        </div>
+      </div>
+      {loading && <p className="ts-note">正在读取目录…</p>}
+      {error && <p className="ts-error">{error}</p>}
+      <FileAccessoryContext.Provider value={accessoryValue}>
+        <div className="ts-side-list ts-native-file-tree">
+          {treeEntries.length === 0 ? (
+            <p className="ts-muted-empty">{scope === 'branch' ? '当前分支尚未挂载文档。' : '当前目录暂无可见文件。'}</p>
+          ) : nativeTree ? (
+            nativeTree
+          ) : (
+            fallbackVisible.map((entry) => {
+              const depth = entry.path.split('/').length - 1;
+              const doc = entry.meta.kind === 'file' ? docByPath.get(entry.path) : undefined;
+              const lockedVer = doc && activeBranch ? activeBranch.docLocks[doc.id] : undefined;
+              return (
+                <div
+                  key={entry.path}
+                  className={`ts-tree-row ${entry.meta.kind === 'directory' ? 'dir' : 'file'} ${lockedVer ? 'locked' : ''}`}
+                  style={{ paddingLeft: 8 + depth * 12 }}
+                  onClick={() => void openEntry(entry)}
+                  title={entry.path}
+                >
+                  <span className="ts-tree-caret">
+                    {entry.meta.kind === 'directory' ? (effectiveExpanded.includes(entry.path) ? '▾' : '▸') : '·'}
+                  </span>
+                  <span className="ts-tree-name">{entry.name}</span>
+                  <TraceSpaceFileAccessory entry={entry} />
+                </div>
+              );
+            })
+          )}
+        </div>
+      </FileAccessoryContext.Provider>
+    </div>
+  );
 }

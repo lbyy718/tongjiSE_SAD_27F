@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CodeBlock, MarkdownText, languageForPath } from '@deepseek-ai/dsh-client-ui-primitives';
 import mermaidSource from 'mermaid/dist/mermaid.min.js?raw';
-import type { FilePreview } from './FileBrowser';
+
+export interface FilePreview { path: string; text: string; eof?: boolean }
 
 const labels = { code: { copyLabel: '复制', copiedLabel: '已复制', toolbarLabels: { codeLabel: '代码', wrapLabel: '自动换行', unwrapLabel: '取消换行' } }, footnotes: '脚注' };
 function MermaidDiagram({ source }: { source: string }) {

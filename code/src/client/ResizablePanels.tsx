@@ -6,7 +6,7 @@ function loadWidths(): [number, number] {
     const value = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (Array.isArray(value) && value.length === 2 && value.every((item) => Number.isFinite(item) && item >= 180 && item <= 1000)) return value as [number, number];
   } catch { /* Use initial geometry when storage is unavailable. */ }
-  return [240, 420];
+  return [210, 360];
 }
 
 export function ResizablePanels({ files, content, chat }: { files?: ReactNode; content: ReactNode; chat: ReactNode }) {

@@ -1,160 +1,376 @@
+import { randomUUID } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-system-prompt';
-import { applyCommand, planContext, type FileAccess, type Project, type SessionTask, type TaskEvent, type TaskMessage } from './domain';
-import { readProject, updateProject } from './project-store';
+import { applyCommand, branchContext, type Branch, type Project } from './domain';
+import { importFile, readProject, updateProject } from './project-store';
 
-const cache = new Map<string, { project: Project; task: SessionTask }>();
+const cache = new Map<string, { project: Project; branch: Branch }>();
+const activeTurns = new Map<string, number>();
+
 export function cacheSessionProject(project: Project): void {
-  for (const task of project.sessions ?? []) cache.set(task.sessionId, { project, task });
+  for (const branch of project.branches) {
+    cache.set(branch.sessionId, { project, branch });
+  }
 }
-export async function bindSession(cwd: string, sessionId: string, planId: string): Promise<Project> {
+
+export async function stageSession(
+  cwd: string,
+  sessionId: string,
+  options?: { branchId?: string; parentBranchId?: string; forkTurn?: number; forkAtSeq?: number; forkKind?: 'branch' | 'rewrite'; title?: string },
+): Promise<Project> {
   const project = await updateProject(cwd, (current) => {
-    if (!current.plans.some((plan) => plan.id === planId)) throw new Error('关联方案不存在。');
-    const existing = current.sessions?.find((task) => task.sessionId === sessionId);
-    if (existing) {
-      if (existing.planId !== planId) throw new Error('会话已经关联其他方案。');
-      return current;
-    }
-    return { ...current, revision: current.revision + 1, sessions: [...current.sessions ?? [], { sessionId, planId, messages: [], turns: [], events: [] }] };
+    if (current.branches.some((item) => item.sessionId === sessionId)) return current;
+    const nextPending = [
+      ...(current.pendingSessions?.filter((item) => item.sessionId !== sessionId) ?? []),
+      { sessionId, ...options },
+    ];
+    return { ...current, revision: current.revision + 1, pendingSessions: nextPending };
   });
   cacheSessionProject(project);
   return project;
 }
-export async function stageSession(cwd: string, sessionId: string, planId?: string): Promise<Project> {
-  return updateProject(cwd, (current) => {
-    if (current.sessions?.some((item) => item.sessionId === sessionId)) return current;
-    if (planId && !current.plans.some((item) => item.id === planId)) throw new Error('关联方案不存在。');
-    const pending = current.pendingSessions?.find((item) => item.sessionId === sessionId);
-    if (pending && pending.planId === planId) return current;
-    return { ...current, revision: current.revision + 1, pendingSessions: [...current.pendingSessions?.filter((item) => item.sessionId !== sessionId) ?? [], { sessionId, planId }] };
-  });
-}
-export async function prepareTurn(cwd: string, sessionId: string, turn: number, messages: TaskMessage[]): Promise<Project> {
+
+export async function prepareTurn(
+  cwd: string,
+  sessionId: string,
+  turn: number,
+  questionText: string,
+  messageId?: string,
+): Promise<Project> {
   const project = await updateProject(cwd, (stored) => {
     let current = stored;
     const pending = current.pendingSessions?.find((item) => item.sessionId === sessionId);
-    if (pending && !current.sessions?.some((item) => item.sessionId === sessionId)) {
-      let planId = pending.planId;
-      if (!planId) {
-        const title = messages.find((item) => item.text.trim())?.text.trim().split('\n')[0].slice(0, 100) || '新任务';
-        current = applyCommand(current, { type: 'plan.create', title }, current.revision, 'user');
-        planId = current.plans.at(-1)!.id;
-      }
-      current = { ...current, revision: current.revision + 1, pendingSessions: current.pendingSessions?.filter((item) => item.sessionId !== sessionId), sessions: [...current.sessions ?? [], { sessionId, planId, messages: [], turns: [], events: [] }] };
+    let branch = current.branches.find((item) => item.sessionId === sessionId);
+
+    if (!branch && pending) {
+      const derivedTitle = pending.title?.trim() || questionText.trim().split('\n')[0].slice(0, 60) || '新对话分支';
+      current = applyCommand(
+        current,
+        {
+          type: 'branch.create',
+          sessionId,
+          title: derivedTitle,
+          parentId: pending.parentBranchId,
+          forkTurn: pending.forkTurn,
+          forkAtSeq: pending.forkAtSeq,
+          forkKind: pending.forkKind,
+        },
+        current.revision,
+        'user',
+        randomUUID,
+      );
+      branch = current.branches.find((item) => item.sessionId === sessionId);
     }
-    const task = current.sessions?.find((item) => item.sessionId === sessionId);
-    if (!task) return current;
-    const existing = task.turns.find((item) => item.turn === turn);
-    if (existing) {
-      if (!messages.some((message) => !task.messages.some((item) => item.id === message.id))) return current;
-      const updated = structuredClone(current);
-      const target = updated.sessions!.find((item) => item.sessionId === sessionId)!;
-      for (const message of messages) if (!target.messages.some((item) => item.id === message.id)) {
-        target.messages.push(message);
-        target.turns.find((item) => item.turn === turn)!.messageIds.push(message.id);
-      }
-      updated.revision++;
-      return updated;
-    }
-    let next = applyCommand(current, { type: 'plan.save', planId: task.planId }, current.revision, 'user');
-    next = structuredClone(next);
-    const target = next.sessions!.find((item) => item.sessionId === sessionId)!;
-    for (const message of messages) if (!target.messages.some((item) => item.id === message.id)) target.messages.push(message);
-    const fixed = next.plans.find((item) => item.id === task.planId)!.versions.at(-1)!;
-    target.turns.push({ turn, planVersionId: fixed.id, messageIds: messages.map((item) => item.id), at: new Date().toISOString() });
-    target.error = undefined;
-    next.revision++;
-    return next;
+
+    if (!branch) return current;
+    return applyCommand(
+      current,
+      {
+        type: 'branch.recordTurn',
+        branchId: branch.id,
+        turn,
+        messageId,
+        question: questionText.slice(0, 4000) || undefined,
+      },
+      current.revision,
+      'user',
+      randomUUID,
+    );
   });
   cacheSessionProject(project);
   return project;
 }
-export async function recordEvent(cwd: string, sessionId: string, event: TaskEvent): Promise<void> {
+
+async function recordToolFileAccess(
+  cwd: string,
+  sessionId: string,
+  kind: 'read' | 'edit' | 'search' | 'other',
+  paths: readonly string[],
+): Promise<void> {
+  if (kind !== 'read' && kind !== 'edit') return;
+  const turn = activeTurns.get(sessionId);
+  const snapshots: Array<{ path: string; title: string; content: string; sha256: string }> = [];
+  for (const filePath of paths.slice(0, 20)) {
+    try {
+      snapshots.push(await importFile(cwd, filePath));
+    } catch {
+      // Ignore files outside workspace, binary files, or deleted files.
+    }
+  }
+  if (!snapshots.length) return;
+
   const project = await updateProject(cwd, (current) => {
-    const task = current.sessions?.find((item) => item.sessionId === sessionId);
-    if (!task || task.events.some((item) => item.seq === event.seq)) return current;
-    const next = structuredClone(current);
-    next.sessions!.find((item) => item.sessionId === sessionId)!.events.push(event);
+    let next = current;
+    const branch = next.branches.find((item) => item.sessionId === sessionId);
+    if (!branch) return current;
+
+    for (const snap of snapshots) {
+      const existing = next.documents.find((doc) => doc.path === snap.path);
+      if (kind === 'edit') {
+        if (existing) {
+          if (existing.versions.at(-1)?.sha256 !== snap.sha256) {
+            next = applyCommand(
+              next,
+              {
+                type: 'doc.saveVersion',
+                docId: existing.id,
+                content: snap.content,
+                sha256: snap.sha256,
+                branchId: branch.id,
+                turn,
+                updateBranchLock: true,
+                originKind: 'ai',
+                action: 'ai-write',
+                note: 'AI 工具修改并落盘',
+              },
+              next.revision,
+              'ai',
+              randomUUID,
+            );
+          } else {
+            next = applyCommand(
+              next,
+              {
+                type: 'branch.attachDoc',
+                branchId: branch.id,
+                docId: existing.id,
+                versionNumber: existing.versions.length,
+                kind: 'read',
+                turn,
+              },
+              next.revision,
+              'ai',
+              randomUUID,
+            );
+          }
+        } else {
+          next = applyCommand(
+            next,
+            {
+              type: 'doc.create',
+              path: snap.path,
+              title: snap.title,
+              content: snap.content,
+              sha256: snap.sha256,
+              branchId: branch.id,
+              turn,
+              aiGenerated: true,
+              originKind: 'ai',
+              action: 'ai-write',
+              note: 'AI 工具新建落盘文档',
+            },
+            next.revision,
+            'ai',
+            randomUUID,
+          );
+        }
+      } else {
+        // kind === 'read'
+        if (existing) {
+          if (next.branches.find((b) => b.id === branch.id)?.docLocks[existing.id] === undefined) {
+            const matched = existing.versions.find((v) => v.sha256 === snap.sha256)?.number ?? existing.versions.length;
+            next = applyCommand(
+              next,
+              {
+                type: 'branch.attachDoc',
+                branchId: branch.id,
+                docId: existing.id,
+                versionNumber: matched,
+                kind: 'read',
+                turn,
+              },
+              next.revision,
+              'ai',
+              randomUUID,
+            );
+          }
+        } else {
+          next = applyCommand(
+            next,
+            {
+              type: 'doc.create',
+              path: snap.path,
+              title: snap.title,
+              content: snap.content,
+              sha256: snap.sha256,
+              branchId: branch.id,
+              turn,
+              aiGenerated: false,
+              originKind: 'user',
+              action: 'import',
+              note: 'AI 读取工作区参考文档',
+            },
+            next.revision,
+            'user',
+            randomUUID,
+          );
+        }
+      }
+    }
     return next;
   });
   cacheSessionProject(project);
 }
-export async function recordAccess(cwd: string, sessionId: string, access: FileAccess): Promise<void> {
-  const project = await updateProject(cwd, (current) => {
-    const task = current.sessions?.find((item) => item.sessionId === sessionId);
-    if (!task || task.accesses?.some((item) => item.callId === access.callId)) return current;
-    const next = structuredClone(current);
-    const target = next.sessions!.find((item) => item.sessionId === sessionId)!;
-    (target.accesses ??= []).push(access);
-    return next;
-  });
-  cacheSessionProject(project);
-}
+
 export function installSessionBridge(ctx: Context): void {
-  ctx.effect(() => () => cache.clear());
+  ctx.effect(() => () => {
+    cache.clear();
+    activeTurns.clear();
+  });
+
   ctx.on('agent/pre-step', async ({ agent, messages, turn, signal }, next) => {
     const cwd = agent.session.header.cwd;
     if (!cwd) return next();
     const current = await readProject(cwd);
     cacheSessionProject(current);
-    if (!current.sessions?.some((task) => task.sessionId === agent.session.id) && !current.pendingSessions?.some((task) => task.sessionId === agent.session.id)) return next();
+    const tracked =
+      current.branches.some((b) => b.sessionId === agent.session.id) ||
+      current.pendingSessions?.some((p) => p.sessionId === agent.session.id);
+    if (!tracked) return next();
     signal.throwIfAborted();
-    const original = messages.filter((message) => message.source.kind === 'user').map((message) => ({ id: String(message.id), text: message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n'), at: new Date().toISOString() }));
-    await prepareTurn(cwd, agent.session.id, turn, original);
+    activeTurns.set(agent.session.id, turn);
+    const userMsgs = messages.filter((message) => message.source.kind === 'user');
+    const latestUser = userMsgs.at(-1);
+    const questionText = userMsgs
+      .map((message) => message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n'))
+      .join('\n')
+      .trim();
+    await prepareTurn(cwd, agent.session.id, turn, questionText, latestUser ? String(latestUser.id) : undefined);
     signal.throwIfAborted();
     return next();
   });
+
   ctx.on('agent/turn-stopping', async ({ agent, signal }) => {
     const cwd = agent.session.header.cwd;
     const entry = cache.get(agent.session.id);
     if (!cwd || !entry) return;
     signal.throwIfAborted();
-    const project = await updateProject(cwd, (current) => applyCommand(current, { type: 'plan.save', planId: entry.task.planId }, current.revision, 'ai'));
+    const turn = activeTurns.get(agent.session.id);
+    if (turn === undefined) return;
+    const project = await updateProject(cwd, (current) => {
+      const branch = current.branches.find((b) => b.sessionId === agent.session.id);
+      if (!branch) return current;
+      return applyCommand(
+        current,
+        { type: 'branch.recordTurn', branchId: branch.id, turn },
+        current.revision,
+        'ai',
+        randomUUID,
+      );
+    });
     cacheSessionProject(project);
   });
+
   ctx.systemPrompt.context({
-    name: 'tracespace:task', order: 250, interpolate: false,
+    name: 'tracespace:branch',
+    order: 250,
+    interpolate: false,
     text: ({ agent }) => {
       if (!agent) return '';
       const entry = cache.get(agent.session.id);
       if (!entry) return '';
-      const plan = entry.project.plans.find((item) => item.id === entry.task.planId)!;
-      const turn = entry.task.turns.at(-1);
-      const versionId = turn?.planVersionId ?? plan.versions.at(-1)?.id;
-      const fixed = versionId ? planContext(entry.project, plan.id, versionId) : '';
-      if (fixed.length > 160000) throw new Error('当前方案上下文超过 160000 字符，请减少本次材料。');
-      return `TraceSpace 当前任务方案：${plan.id}。直接处理用户任务，使用 DSH 搜索和阅读工作区，自行发现相关文件。用户手选材料是可选的。用 tracespace_workspace 读取 revision，将选定材料和成果导入当前方案，按需要设置 reference（参考资料）/instruction（任务要求）/target（修改目标）/result（成果）/note（补充说明）用途及自定义分类。通过 category.create/category.rename 创建和改名分类，member.classify 修改对象在方案中的用途与分类；member.set 使用已有对象的具体版本，block.copy 创建保留来源的独立副本，replace:true 将当前引用改为副本并保留连线。relation.add 必须指定 label，表达 source 通过该关系对 target 产生作用，例如访谈记录支持要求、要求约束报告；可用支持、约束、提供素材、生成、验证、关联或用户自定义名称，description 补充说明；relation.update 编辑名称或说明，relation.remove 删除关系。使用已有对象与对象间关系是独立操作，界面与这些命令一致。各方案独立采用对象版本，更新某方案时保留其他方案的原版本。每轮探索完成保存方案。工具、模型与审批由 DSH 管理。原始要求已经关联到会话，无需逐句创建提示词卡。导入表示选定内容快照，实际访问另由宿主工具事件记录。\n\n${fixed}`;
+      const ctxText = branchContext(entry.project, entry.branch.id);
+      if (!ctxText) return '';
+      const guide = [
+        '你正在 TraceSpace（分支式对话与文档版本化工作空间）中协助用户探索。',
+        '你可以使用 `tracespace_workspace` 工具：',
+        '- 只读检索：`search_branches`（跨分支检索标星/对话/文档）、`read_branch_turn`（读分支详情）、`diff_doc_versions`（对比文档版本）、`inspect_lineage`（查文档演进链与各分支使用情况）；',
+        '- 轻整理：`update_branch_summary`（更新本分支标题/一句话进展概要/状态）、`update_star_title`（优化标星轮次的简短结论标题）、`attach_doc` / `detach_doc`（挂载或从当前分支移出文档，不删硬盘原文件与历史快照）；',
+        '- 文档落盘：`write_or_update_doc`（将新建或修改后的文档真实写入工作区硬盘并自动登记新版本快照，仅更新当前分支版本锁）；',
+        '- 分叉提议：`propose_branch_fork`（当发现讨论偏离当前主线或适合另开分支验证时，在回复下方生成一键确认分叉按钮，由用户确认执行）。',
+        '注意：若当前分支锁定了某文档的旧版本（如 v1），且下方已提供该锁定快照正文，请优先以锁定快照作为本分支讨论依据。',
+      ].join('\n');
+      const full = `${guide}\n\n${ctxText}`;
+      return full.length > 160000 ? full.slice(0, 160000) : full;
     },
   });
+
   ctx.on('tools/result', (exec, result) => {
     const session = exec.agent?.session;
     if (!session?.header.cwd || !cache.has(session.id) || result.isError) return undefined;
+    if (exec.name === 'tracespace_workspace') return undefined;
     try {
       const tool = ctx.tools.get(exec.name, exec.agent);
       const completed = tool?.presentResult?.(exec.arguments, result);
       const pending = tool?.presentCall?.(exec.arguments);
-      let kind = pending?.card === 'diff' ? 'edit' : pending?.card === 'generic' ? pending.kind ?? 'other' : 'other';
+      let kind: 'read' | 'edit' | 'search' | 'other' =
+        pending?.card === 'diff' ? 'edit' : pending?.card === 'generic' ? (pending.kind === 'read' || pending.kind === 'edit' ? pending.kind : 'other') : 'other';
       let paths: string[] = [];
-      if (completed?.card === 'read') { kind = 'read'; paths = [completed.path]; }
-      else if (completed?.card === 'diff') { kind = 'edit'; paths = completed.diffs.map((item) => item.path); }
-      else if (completed?.card === 'search') { kind = 'search'; paths = completed.shape === 'paths' ? completed.paths : completed.files.map((item) => item.path); }
-      else if (pending && 'locations' in pending) paths = pending.locations?.map((item) => item.path) ?? [];
-      if (paths.length) void recordAccess(session.header.cwd, session.id, { callId: exec.callId, tool: exec.name, kind, paths: [...new Set(paths)], at: new Date().toISOString() }).catch((cause: unknown) => console.error('[TraceSpace] 文件访问记录保存失败', cause));
-    } catch (cause) { console.error('[TraceSpace] 文件访问展示契约读取失败', cause); }
+      if (completed?.card === 'read') {
+        kind = 'read';
+        paths = [completed.path];
+      } else if (completed?.card === 'diff') {
+        kind = 'edit';
+        paths = completed.diffs.map((item) => item.path);
+      } else if (completed?.card === 'search') {
+        kind = 'search';
+        paths = completed.shape === 'paths' ? completed.paths : completed.files.map((item) => item.path);
+      } else if (pending && 'locations' in pending) {
+        paths = pending.locations?.map((item) => item.path) ?? [];
+      }
+      if (paths.length && (kind === 'read' || kind === 'edit')) {
+        void recordToolFileAccess(session.header.cwd, session.id, kind, [...new Set(paths)]).catch((cause: unknown) =>
+          console.error('[TraceSpace] 自动记录文档演进失败', cause),
+        );
+      }
+    } catch (cause) {
+      console.error('[TraceSpace] 文件工具结果解析失败', cause);
+    }
     return undefined;
   });
+
   ctx.on('session/event', (session, event) => {
     if (!session.header.cwd || !cache.has(session.id)) return;
-    if (!['tool/call', 'tool/result', 'turn/end', 'request/context'].includes(event.type)) return;
-    let reference: TaskEvent = { seq: event.seq, type: event.type };
-    if (event.type === 'tool/call') reference = { ...reference, turn: event.data.turn, tool: event.data.name, callId: event.data.callId };
-    if (event.type === 'tool/result') reference = { ...reference, turn: event.data.turn, callId: event.data.message.toolCallId, status: event.data.message.isError ? 'error' : 'completed' };
-    if (event.type === 'turn/end') reference = { ...reference, turn: event.data.turn, status: event.data.reason.kind };
-    void recordEvent(session.header.cwd, session.id, reference).catch((cause: unknown) => {
-      const entry = cache.get(session.id);
-      if (entry) entry.task.error = cause instanceof Error ? cause.message : String(cause);
-      console.error('[TraceSpace] 事件关联保存失败', cause);
-    });
+    const rawEvent = event as unknown as {
+      seq: number;
+      type: string;
+      data?: {
+        turn?: number;
+        message?: { id?: string; content?: Array<{ type?: string; text?: string }> };
+      };
+    };
+    if (rawEvent.type === 'turn/end' && typeof rawEvent.data?.turn === 'number') {
+      const turnNum = rawEvent.data.turn;
+      void updateProject(session.header.cwd, (current) => {
+        const branch = current.branches.find((b) => b.sessionId === session.id);
+        if (!branch) return current;
+        return applyCommand(
+          current,
+          { type: 'branch.recordTurn', branchId: branch.id, turn: turnNum, seq: rawEvent.seq },
+          current.revision,
+          'ai',
+          randomUUID,
+        );
+      }).then(cacheSessionProject).catch(() => {});
+    }
+    if ((rawEvent.type === 'assistant/message' || rawEvent.type === 'model/response') && rawEvent.data?.message?.content) {
+      const text = rawEvent.data.message.content
+        .filter((p) => p?.type === 'text' && typeof p.text === 'string')
+        .map((p) => p.text!)
+        .join('\n')
+        .trim();
+      const turnNum = rawEvent.data.turn ?? activeTurns.get(session.id);
+      if (text && typeof turnNum === 'number') {
+        void updateProject(session.header.cwd, (current) => {
+          const branch = current.branches.find((b) => b.sessionId === session.id);
+          if (!branch) return current;
+          return applyCommand(
+            current,
+            {
+              type: 'branch.recordTurn',
+              branchId: branch.id,
+              turn: turnNum,
+              seq: rawEvent.seq,
+              messageId: rawEvent.data?.message?.id,
+              answer: text.slice(0, 4000),
+            },
+            current.revision,
+            'ai',
+            randomUUID,
+          );
+        }).then(cacheSessionProject).catch(() => {});
+      }
+    }
   });
 }
