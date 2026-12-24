@@ -1,0 +1,1368 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceSpace · 实际交互原型（自由沙盒）</title>
+<style>
+:root{
+  --bg:#FFFFFF;
+  --surface:#F7FAF8;
+  --tint:#F1F6F3;
+  --tint-strong:#E4F1EC;
+  --primary:#168779;
+  --primary-hover:#116E63;
+  --slate:#4D756B;
+  --ink:#263432;
+  --muted:#64736E;
+  --border:#DCE6E2;
+  --border-strong:#C4D5CE;
+  --amber:#B45309;
+  --amber-bg:#FEF3C7;
+  --gold:#D97706;
+  --blue:#2563EB;
+  --blue-bg:#EFF6FF;
+  --purple:#6D28D9;
+  --purple-bg:#F5F3FF;
+  --green:#047857;
+  --green-bg:#ECFDF5;
+  --danger:#B91C1C;
+  --shadow-sm:0 1px 3px rgba(22,56,49,.06);
+  --shadow-md:0 8px 24px rgba(22,56,49,.12);
+  --font:Arial,"Microsoft YaHei","PingFang SC",sans-serif;
+  --mono:Consolas,"SFMono-Regular",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;font:13.5px/1.55 var(--font);color:var(--ink);background:var(--bg)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.ico{width:15px;height:15px;display:inline-block;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{display:flex;flex-direction:column;height:100vh}
+
+/* Top Bar */
+.topbar{height:44px;padding:0 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg);flex:none;gap:12px}
+.topbar-l,.topbar-r{display:flex;align-items:center;gap:10px;min-width:0}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;color:#173B35}
+.brand-mark{width:24px;height:24px;border-radius:6px;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.sep{width:1px;height:18px;background:var(--border)}
+.ws-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:7px;background:var(--tint);border:1px solid var(--border);font-size:12.5px;color:var(--slate);font-weight:600;white-space:nowrap}
+.btn-ghost{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--slate);font-size:12.5px}
+.btn-ghost:hover{background:var(--tint);border-color:var(--border);color:var(--ink)}
+.btn-outline{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg);color:var(--ink);font-size:12.5px;font-weight:500;text-decoration:none}
+.btn-outline:hover{background:var(--tint);border-color:var(--primary);color:var(--primary)}
+.btn-primary{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--primary);background:var(--primary);color:#fff;font-size:12.5px;font-weight:600}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-warn{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:7px;border:1px solid #F59E0B;background:#FFFBEB;color:#92400E;font-size:12px;font-weight:600}
+.btn-warn:hover{background:#FEF3C7}
+.btn-sm{padding:3px 8px;font-size:12px;border-radius:6px}
+.status-dot{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.status-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--primary)}
+
+/* 3-Column IDE Workspace */
+.workspace{flex:1;min-height:0;display:flex;overflow:hidden}
+.activity-rail{width:42px;border-right:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:8px 0;flex:none}
+.rail-top{display:flex;flex-direction:column;align-items:center;gap:6px}
+.rail-btn{width:32px;height:32px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--muted);display:grid;place-items:center;position:relative}
+.rail-btn:hover{background:var(--tint-strong);color:var(--ink)}
+.rail-btn.active{background:var(--tint-strong);color:var(--primary);border-color:#C0E1D8}
+.rail-btn.active::before{content:"";position:absolute;left:-5px;top:6px;bottom:6px;width:3px;border-radius:3px;background:var(--primary)}
+
+.col-side{width:248px;border-right:1px solid var(--border);display:flex;flex-direction:column;background:var(--surface);flex:none;transition:width .16s}
+.col-side.collapsed{width:0;border-right:0;overflow:hidden}
+.col-center{flex:1;min-width:380px;display:flex;flex-direction:column;background:var(--bg);border-right:1px solid var(--border);overflow:hidden}
+.col-chat{width:448px;min-width:350px;max-width:530px;display:flex;flex-direction:column;background:var(--bg);flex:none;overflow:hidden;position:relative}
+
+/* Left Side Panel: File Tree & Global Search */
+.pane-head{height:38px;padding:0 11px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg);flex:none;gap:6px}
+.pane-title{font-weight:700;font-size:12.5px}
+.side-tools{padding:8px 9px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px}
+.search-input{width:100%;height:28px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);font-size:12px;outline:none}
+.search-input:focus{border-color:var(--primary)}
+.seg{display:inline-flex;background:var(--tint);border:1px solid var(--border);border-radius:7px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;padding:3px 8px;border-radius:5px;font-size:12px;color:var(--muted);font-weight:500}
+.seg button.active{background:var(--bg);color:var(--primary);font-weight:600;box-shadow:var(--shadow-sm)}
+.side-list{flex:1;overflow:auto;padding:5px}
+.side-foot{padding:8px 9px;border-top:1px solid var(--border);background:var(--bg);display:flex;flex-direction:column;gap:5px}
+.folder-row{padding:5px 7px;border-radius:6px;font-size:12px;font-weight:700;color:var(--slate);display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
+.folder-row:hover{background:var(--tint)}
+.folder-children{padding-left:10px}
+.file-row{display:flex;align-items:center;gap:5px;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12.5px}
+.file-row:hover{background:var(--tint)}
+.file-row.active{background:var(--tint-strong);color:#125950;font-weight:600}
+.file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-tag{font-size:10px;padding:0 4px;border-radius:4px;background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;flex:none}
+.dirty-tag{font-size:10px;padding:0 5px;border-radius:4px;background:var(--amber-bg);color:var(--amber);border:1px solid #F59E0B;font-weight:700;flex:none}
+.ver-badge{font-size:11px;padding:0 5px;border-radius:5px;font-family:var(--mono);font-weight:600;background:var(--tint-strong);color:var(--primary);border:1px solid #C2E2DA;flex:none}
+.ver-badge.v2{background:var(--amber-bg);color:var(--amber);border-color:#FCD34D}
+.ver-badge.stale{background:var(--blue-bg);color:var(--blue);border-color:#BFDBFE}
+.file-acts{display:none;gap:3px;flex:none}
+.file-row:hover .file-acts{display:flex}
+.file-row:hover .ver-badge,.file-row:hover .ai-tag,.file-row:hover .dirty-tag{display:none}
+.mini-btn{border:1px solid var(--border-strong);background:var(--bg);color:var(--slate);border-radius:5px;padding:1px 5px;font-size:11px;line-height:1.4}
+.mini-btn:hover{border-color:var(--primary);color:var(--primary);background:var(--tint)}
+
+.search-hit{padding:8px 9px;border-radius:8px;border:1px solid var(--border);background:var(--bg);margin-bottom:6px;cursor:pointer;display:flex;flex-direction:column;gap:3px}
+.search-hit:hover{border-color:var(--primary);background:#F5FBF9}
+.hit-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;font-weight:700}
+.hit-body{font-size:11.5px;color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hit-kind{font-size:10px;padding:1px 5px;border-radius:4px;background:var(--tint);color:var(--slate)}
+.hit-kind.star{background:#FFFBEB;color:#92400E;border:1px solid #FCD34D}
+
+/* Center Tabs */
+.tabbar{height:38px;display:flex;align-items:flex-end;gap:2px;padding:0 8px;border-bottom:1px solid var(--border);background:var(--surface);overflow-x:auto;flex:none}
+.tab{height:32px;padding:0 11px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:transparent;color:var(--muted);display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap;flex:none;max-width:225px}
+.tab:hover{background:#EAF2EE;color:var(--ink)}
+.tab.active{background:var(--bg);border-color:var(--border);color:var(--ink);font-weight:600;position:relative;top:1px;height:33px}
+.tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab-close{width:16px;height:16px;border-radius:4px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0}
+.tab-close:hover{background:var(--tint-strong);color:var(--ink)}
+.tab-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.subbar{padding:8px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg);flex:none;flex-wrap:wrap}
+.subbar-l,.subbar-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.crumb-link{border:1px solid var(--border-strong);background:var(--tint);color:var(--primary);font-weight:600;padding:3px 9px;border-radius:6px;font-size:12px}
+.crumb-link:hover{background:var(--tint-strong);border-color:var(--primary)}
+
+/* Status Pills */
+.st-pill{font-size:10.5px;padding:1px 6px;border-radius:99px;font-weight:700;flex:none;border:1px solid transparent;cursor:pointer}
+.st-exploring{background:var(--blue-bg);color:var(--blue);border-color:#BFDBFE}
+.st-adopted{background:var(--green-bg);color:var(--green);border-color:#A7F3D0}
+.st-archived{background:#F3F4F6;color:#6B7280;border-color:#D1D5DB}
+
+/* Outer Branch Canvas */
+.canvas-wrap{flex:1;min-height:0;position:relative;overflow:hidden;background-color:#F8FBF9;background-image:radial-gradient(#CFDFD8 1px,transparent 1px);background-size:18px 18px;user-select:none}
+.canvas-stage{position:absolute;inset:0;transform-origin:0 0}
+.canvas-svg{position:absolute;inset:0;width:2000px;height:1400px;pointer-events:none;overflow:visible}
+.edge-fork{fill:none;stroke:#6E9489;stroke-width:2}
+.edge-ref{fill:none;stroke:#168779;stroke-width:1.8;stroke-dasharray:5 4}
+.edge-label-bg{fill:#FFFFFF;stroke:#D3E2DC;stroke-width:1}
+.edge-label-txt{font-size:11px;fill:#43665C;font-weight:600}
+.bnode{position:absolute;width:264px;background:var(--bg);border:1.5px solid #C8DAD3;border-radius:12px;padding:11px 12px;box-shadow:var(--shadow-sm);cursor:pointer;transition:border-color .15s,box-shadow .15s,opacity .15s}
+.bnode:hover{border-color:#7EB8AC;box-shadow:0 6px 18px rgba(22,56,49,.09)}
+.bnode.active{border-color:var(--primary);box-shadow:0 0 0 3px rgba(22,135,121,.15)}
+.bnode.archived{opacity:.68;border-style:dashed}
+.bnode-top{display:flex;align-items:center;gap:5px;margin-bottom:5px}
+.bnode-chk{width:14px;height:14px;accent-color:var(--primary);cursor:pointer;flex:none}
+.btag{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--tint-strong);color:var(--primary);flex:none}
+.btag.a{background:var(--blue-bg);color:var(--blue)}
+.btag.b{background:var(--tint-strong);color:var(--primary)}
+.btag.c{background:var(--amber-bg);color:var(--amber)}
+.btag.n{background:var(--purple-bg);color:var(--purple)}
+.bnode-title{font-weight:700;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bnode-sum{font-size:12px;color:var(--muted);line-height:1.45;margin-bottom:7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bnode-pills{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px}
+.mpill{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:1px 6px;border-radius:5px;background:var(--tint);border:1px solid var(--border);color:var(--slate)}
+.mpill.v2{background:#FFF8EB;border-color:#F6D592;color:#9A4C10}
+.mpill.star{background:#FFFBEB;border-color:#FCD34D;color:#92400E}
+.bnode-foot{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--muted);padding-top:6px;border-top:1px solid #EEF4F1;gap:4px}
+.enter-btn{border:1px solid #A8D7CA;background:#EFFAF6;color:var(--primary);border-radius:5px;padding:1px 7px;font-size:11px;font-weight:600}
+.enter-btn:hover{background:var(--primary);color:#fff}
+.canvas-hud{position:absolute;right:14px;bottom:14px;display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:3px 6px;box-shadow:var(--shadow-sm);font-size:12px}
+.canvas-legend{position:absolute;left:14px;bottom:14px;display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.94);border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:11.5px;color:var(--muted)}
+.leg-line{display:inline-block;width:18px;border-top:2px solid #6E9489;vertical-align:middle;margin-right:4px}
+.leg-dash{display:inline-block;width:18px;border-top:2px dashed var(--primary);vertical-align:middle;margin-right:4px}
+
+/* Inner Canvas: 3-Column Doc Evolution (Inputs -> In-place Iterated -> Newly Created) + Starred Turns */
+.inner-canvas{flex:1;overflow:auto;padding:16px 20px;background-color:#F8FBF9;background-image:radial-gradient(#D5E3DD 1px,transparent 1px);background-size:18px 18px;display:flex;flex-direction:column;gap:16px}
+.summary-strip{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:var(--shadow-sm)}
+.doc-flow{background:rgba(255,255,255,.82);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.flow-grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;align-items:start}
+.flow-col{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px}
+.flow-col.iter{background:#FFFDF7;border-color:#F3DC9B}
+.flow-col.out{background:#F5FBF8;border-color:#BFE3D8}
+.flow-col-title{font-size:12px;font-weight:700;color:var(--slate);margin-bottom:9px;display:flex;align-items:center;justify-content:space-between;gap:5px}
+.flow-stack{display:flex;flex-direction:column;gap:9px}
+.dcard{background:var(--bg);border:1.5px solid var(--border);border-radius:9px;padding:9px 11px;cursor:pointer;display:flex;flex-direction:column;gap:5px;box-shadow:var(--shadow-sm);transition:border-color .15s}
+.dcard:hover{border-color:var(--primary)}
+.dcard.iter{border-color:#F5D48E;background:#FFFEFA}
+.dcard.out{border-color:#9DD4C7;background:#FAFEFC}
+.dcard.ref{border-style:dashed;border-color:#9EC5BA;background:#F4FAF8}
+.dcard-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.dcard-title{font-weight:700;font-size:12.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcard-sub{font-size:11.5px;color:var(--muted);line-height:1.45}
+.dcard-foot{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);padding-top:5px;border-top:1px solid #EEF4F1}
+
+.starred-box{background:var(--bg);border:1px solid #F3DC9B;border-radius:12px;padding:13px 15px;box-shadow:var(--shadow-sm)}
+.starred-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;gap:8px;flex-wrap:wrap}
+.starred-list{display:flex;flex-direction:column;gap:8px}
+.star-item{background:#FFFDF5;border:1px solid #F5E2AC;border-radius:9px;padding:9px 11px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;cursor:pointer}
+.star-item:hover{border-color:var(--gold);background:#FEF9E7}
+.star-item-body{flex:1;min-width:0}
+.star-title-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+.star-short-tag{font-size:12.5px;font-weight:800;color:#92400E}
+.star-item-a{font-size:12px;color:#57534E;line-height:1.48}
+
+/* Detail & Sync Banner & 3-Section Compare */
+.detail-wrap,.cmp-wrap{flex:1;overflow:auto;padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.detail-title{font-size:17px;font-weight:700;margin:0}
+.sync-banner{border-radius:10px;padding:10px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px}
+.sync-banner.dirty{background:#FFFBEB;border:1.5px solid #F59E0B;color:#78350F}
+.sync-banner.behind{background:var(--blue-bg);border:1px solid #BFDBFE;color:#1E3A8A}
+.lineage-box{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.lineage-title{font-size:12px;font-weight:700;color:var(--slate);margin-bottom:8px;display:flex;justify-content:space-between}
+.lineage-chain{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lin-node{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg);font-size:12px}
+.lin-node.turn{border-color:#9DD4C7;background:#EFFAF6;color:#116E63;cursor:pointer;font-weight:600}
+.lin-node.turn:hover{background:#DCF3EB;border-color:var(--primary)}
+.lin-node.cur{border-color:var(--primary);background:var(--primary);color:#fff;font-weight:600}
+.lin-arrow{color:var(--muted);font-weight:700}
+.usage-row{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.usage-chip{padding:2px 7px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:11.5px;cursor:pointer}
+.usage-chip:hover{border-color:var(--primary);color:var(--primary)}
+.content-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:15px 17px;font-size:13px;line-height:1.7;white-space:pre-wrap}
+.content-box.code{font-family:var(--mono);font-size:12.5px;background:#FBFDFC}
+.editor-area{width:100%;min-height:210px;padding:14px;border:1.5px solid var(--primary);border-radius:10px;font-family:var(--mono);font-size:12.5px;line-height:1.65;outline:none;resize:vertical}
+.diff-box{border:1px solid var(--border);border-radius:10px;overflow:hidden;font-family:var(--mono);font-size:12px;line-height:1.6}
+.diff-head{padding:7px 12px;background:var(--tint);border-bottom:1px solid var(--border);font-family:var(--font);font-size:12px;font-weight:600;color:var(--slate)}
+.diff-line{padding:2px 12px;white-space:pre-wrap}
+.diff-del{background:#FEF2F2;color:#991B1B}
+.diff-add{background:#ECFDF5;color:#065F46}
+.diff-eq{color:var(--muted)}
+.cmp-sec{border:1px solid var(--border);border-radius:11px;padding:13px 15px;background:var(--bg)}
+.cmp-sec-title{font-size:13px;font-weight:700;color:var(--slate);margin-bottom:9px;display:flex;align-items:center;justify-content:space-between}
+.cmp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cmp-card{border:1px solid var(--border);border-radius:9px;padding:11px;background:var(--surface)}
+.cmp-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.cmp-table th,.cmp-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.cmp-table th{background:var(--tint);color:var(--slate);font-weight:700}
+.cmp-diff-cell{background:#FFFBEB}
+
+/* Right Chat Column + Turn Minimap */
+.chat-head{padding:9px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.chat-btitle{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.chat-origin{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.link-btn{border:0;background:transparent;padding:0;color:var(--primary);font-size:11.5px;text-decoration:underline;text-underline-offset:2px}
+.chat-body-wrap{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+.chat-feed{flex:1;overflow:auto;padding:14px 28px 20px 14px;display:flex;flex-direction:column;gap:14px}
+
+.minimap{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:7px;padding:7px 4px;border-radius:99px;background:rgba(255,255,255,.9);border:1px solid var(--border);box-shadow:var(--shadow-sm);z-index:15}
+.mdot{width:8px;height:8px;border-radius:50%;background:#BDCBC6;border:0;padding:0;position:relative;transition:transform .15s,background .15s}
+.mdot:hover{transform:scale(1.4);background:var(--primary)}
+.mdot.cur{background:var(--ink);transform:scale(1.25)}
+.mdot.starred{width:13px;height:13px;background:transparent;color:#D97706;font-size:12px;line-height:13px;display:grid;place-items:center}
+.minimap-pop{position:fixed;width:274px;background:var(--bg);border:1px solid var(--border-strong);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow-md);z-index:55;pointer-events:none;display:none}
+.minimap-pop.show{display:block}
+.mp-q{font-weight:700;font-size:12.5px;color:var(--ink);margin-bottom:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mp-a{font-size:11.5px;color:var(--muted);line-height:1.45;margin-bottom:7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mp-foot{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+
+.fork-divider{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--primary);font-weight:600}
+.fork-divider::before,.fork-divider::after{content:"";flex:1;height:1px;background:#CBE3DC}
+.turn-box{display:flex;flex-direction:column;gap:8px;scroll-margin-top:16px;border-radius:10px;transition:background .3s}
+.turn-box.flash{background:#E1F4EC;padding:6px;margin:-6px}
+.turn-box.inherited{opacity:.82}
+.user-row{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.user-bubble{max-width:92%;background:var(--tint);border:1px solid var(--border);border-radius:13px 13px 4px 13px;padding:9px 12px;font-size:13px;line-height:1.58}
+.turn-meta{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted)}
+.cite-row{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.cite-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;background:var(--bg);border:1px solid #BBDCD2;color:#116E63;font-size:11.5px;font-weight:500;cursor:pointer}
+.ai-row{display:flex;gap:9px;align-items:flex-start}
+.ai-ava{width:24px;height:24px;border-radius:7px;background:var(--tint-strong);color:var(--primary);display:grid;place-items:center;flex:none;margin-top:2px;font-weight:800;font-size:12px}
+.ai-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.ai-text{font-size:13px;line-height:1.68}
+.ai-text code{font-family:var(--mono);font-size:12px;background:var(--tint);padding:1px 5px;border-radius:4px;color:#125950}
+.ai-tool-card{border:1px solid #C6E2DA;background:#F3FAF7;border-radius:9px;padding:7px 10px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ai-tool-card.propose{border-color:#F5D48E;background:#FFFBF0;color:#78350F}
+.ai-tool-card.read{border-color:var(--border);background:var(--surface);color:var(--muted);padding:5px 9px}
+.ai-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding-top:2px}
+.act-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:11.5px}
+.act-chip:hover{background:var(--tint);border-color:var(--border);color:var(--primary)}
+.act-chip.starred{background:#FFFBEB;border-color:#FCD34D;color:#B45309;font-weight:600}
+.snap-box{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:11.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.edit-prompt-box{width:100%;border:1.5px solid var(--primary);border-radius:10px;padding:9px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.edit-prompt-box textarea{width:100%;min-height:66px;border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:12.5px;outline:none}
+.edit-prompt-actions{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+
+/* Composer & @ Picker */
+.composer{border-top:1px solid var(--border);padding:10px 12px 12px;background:var(--bg);position:relative;flex:none}
+.attached-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+.achip{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border-radius:6px;background:var(--tint-strong);border:1px solid #B7DDD3;color:#115F55;font-size:11.5px;font-weight:500}
+.achip span.preview-trig{cursor:pointer}
+.achip button{border:0;background:transparent;color:#4D756B;padding:0;font-size:13px}
+.input-shell{border:1.5px solid var(--border-strong);border-radius:11px;padding:8px 10px;display:flex;flex-direction:column;gap:7px}
+.input-shell:focus-within{border-color:var(--primary)}
+.input-shell textarea{border:0;outline:none;resize:none;width:100%;min-height:46px;max-height:110px;font-size:13px;line-height:1.5}
+.input-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.at-popover{position:absolute;left:12px;right:12px;bottom:calc(100% + 6px);background:var(--bg);border:1px solid var(--border-strong);border-radius:12px;box-shadow:var(--shadow-md);z-index:40;overflow:hidden;display:none}
+.at-popover.open{display:flex;flex-direction:column;max-height:330px}
+.at-head{padding:8px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--surface)}
+.at-body{flex:1;overflow:auto;padding:6px}
+.at-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:12.5px}
+.at-item:hover{background:var(--tint)}
+.at-turn-list{padding:4px 0 4px 20px;display:flex;flex-direction:column;gap:3px}
+.at-turn-row{padding:5px 8px;border-radius:6px;background:var(--surface);border:1px solid var(--border);font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.at-turn-row:hover{border-color:var(--primary);background:var(--tint-strong)}
+
+.modal-mask{position:fixed;inset:0;background:rgba(16,38,33,.32);display:none;align-items:center;justify-content:center;z-index:60;padding:16px}
+.modal-mask.open{display:flex}
+.modal{width:100%;max-width:520px;background:var(--bg);border-radius:14px;border:1px solid var(--border);box-shadow:var(--shadow-md);overflow:hidden}
+.modal-head{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-weight:700}
+.modal-body{padding:14px 16px;max-height:68vh;overflow:auto;font-size:13px;line-height:1.6}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.setting-row:last-child{border-bottom:0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#193A34;color:#fff;padding:8px 14px;border-radius:9px;font-size:12.5px;box-shadow:var(--shadow-md);z-index:80;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-l">
+      <div class="brand"><span class="brand-mark">T</span>TraceSpace</div>
+      <span class="sep"></span>
+      <span class="ws-pill">📁 study-room-booking · 校园自习室预约系统</span>
+    </div>
+    <div class="topbar-r">
+      <span class="status-dot">对话分支（1:1 DSH Session）+ L1 本地快照（与 Git 零冲突）</span>
+      <a class="btn-outline" href="tracespace-scenario-demo.html">切换到：场景互动演练 →</a>
+      <button class="btn-outline" id="btnReset">重置沙盒</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="activity-rail">
+      <div class="rail-top">
+        <button class="rail-btn active" id="railFiles" title="项目文件树">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </button>
+        <button class="rail-btn" id="railSearch" title="跨分支全局检索">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+      </div>
+      <button class="rail-btn" id="btnSettings" title="项目设置、L1/L2 隔离策略与 AI 工具权限">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </nav>
+
+    <aside class="col-side" id="colSide"></aside>
+
+    <section class="col-center">
+      <div class="tabbar" id="tabBar"></div>
+      <div class="tab-body" id="tabBody"></div>
+    </section>
+
+    <section class="col-chat">
+      <div class="chat-head" id="chatHead"></div>
+      <div class="chat-body-wrap">
+        <div class="chat-feed" id="chatFeed"></div>
+        <div class="minimap" id="turnMinimap" aria-label="轮次快速导航"></div>
+      </div>
+      <div class="composer">
+        <div class="at-popover" id="atPopover"></div>
+        <div class="attached-chips" id="attachedChips"></div>
+        <div class="input-shell">
+          <textarea id="chatInput" placeholder="输入问题继续当前分支，输入 @ 引用整段对话、标星/指定轮次或文档..."></textarea>
+          <div class="input-foot">
+            <div style="display:flex;align-items:center;gap:6px">
+              <button class="btn-outline btn-sm" id="btnOpenAt">@ 引用对话/轮次/文档</button>
+              <span style="font-size:11.5px;color:var(--muted)">支持同时 @ 多个</span>
+            </div>
+            <button class="btn-primary btn-sm" id="btnSend">发送 ↵</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="minimap-pop" id="minimapPop"></div>
+<div class="modal-mask" id="modalMask">
+  <div class="modal"><div class="modal-head"><span id="modalTitle">详情</span><button class="btn-ghost btn-sm" id="modalClose">关闭</button></div><div class="modal-body" id="modalBody"></div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+let seq = 100;
+const nextId = p => p + (++seq);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+function md(s){
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\n/g, '<br>');
+}
+function toast(msg){ const el=$('toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('show'),2500); }
+
+const STATUS_META = {
+  exploring: { label: '探索中', cls: 'st-exploring', next: 'adopted' },
+  adopted:   { label: '已采纳', cls: 'st-adopted',   next: 'archived' },
+  archived:  { label: '已归档', cls: 'st-archived',  next: 'exploring' }
+};
+
+function createInitialState(){
+  return {
+    activeBranchId: 'b',
+    canvasView: 'outer',
+    sideMode: 'files', // 'files' | 'search' | null
+    collapsedFolders: {},
+    fileFilter: 'all',
+    fileQuery: '',
+    globalQuery: '',
+    globalFilter: 'all', // 'all' | 'star' | 'turn' | 'doc'
+    hideArchived: false,
+    selectedCompare: [],
+    zoom: 0.92,
+    pan: { x: 18, y: 16 },
+    tabs: [{ id: 'canvas', type: 'canvas', title: '探索画布', pinned: true }],
+    activeTabId: 'canvas',
+    editingDocId: null,
+    diffMode: null, // null | 'prev' | 'disk'
+    editingTurnKey: null,
+    openSnapTurnId: null,
+    attachedRefs: [],
+    aiTools: { autoReadCrossBranch: true, autoSummary: true, autoWriteDoc: true, proposeFork: true },
+    docs: {
+      'f-req': {
+        id: 'f-req', folder: 'docs/', title: '需求说明.md', createdByAI: false,
+        diskVer: 2, diskDirty: false, diskContent: null, driftIgnored: {},
+        versions: [
+          {
+            ver: 1, savedAt: '昨天 19:20', author: '原有项目文档',
+            summary: '32%爽约率、08:00高峰冲突；签到方式暂不设硬件限制',
+            lineage: [{ type: 'origin', label: '工作区初始文档' }],
+            content: `# 校园自习室预约系统 · 需求说明 (v1)\n\n## 核心痛点\n1. 爽约占座严重：近 30 天预约后未到场比例达 32%。\n2. 临时空位浪费：已预约同学中途离开，座位无法及时流转。\n3. 高峰并发拥堵：每日 08:00 放号瞬间 2,400 人抢 600 个座位。\n\n## 硬件与签到条件（初版）\n- 暂不限制签到方式，可评估扫码、蓝牙信标或信用分机制。`
+          },
+          {
+            ver: 2, savedAt: '昨天 20:15', author: '用户在 分支B 更新',
+            summary: '新增图书馆硬约束：禁用蓝牙信标，仅支持扫码 + 校园网 Wi-Fi 校验',
+            lineage: [
+              { type: 'doc', docId: 'f-req', ver: 1, label: '需求说明.md v1' },
+              { type: 'turn', branchId: 'b', turnId: 'b-t4', label: '分支B · 第4轮补充约束' }
+            ],
+            content: `# 校园自习室预约系统 · 需求说明 (v2)\n\n## 核心痛点\n1. 爽约占座严重：近 30 天预约后未到场比例达 32%。\n2. 临时空位浪费：已预约同学中途离开，座位无法及时流转。\n3. 高峰并发拥堵：每日 08:00 放号瞬间 2,400 人抢 600 个座位。\n\n## 硬件与签到条件（已与图书馆确认）\n- 【硬约束】图书馆禁止布设蓝牙信标与额外硬件改造。\n- 仅可使用桌面现有二维码扫码 + 校园网 Wi-Fi 子网二次校验。\n- 候补通知延迟须控制在 15 秒内，且不能引发重复抢座报错。`
+          }
+        ]
+      },
+      'f-planB': {
+        id: 'f-planB', folder: 'docs/', title: '方案B_候补架构设计.md', createdByAI: true,
+        diskVer: 2, diskDirty: false, diskContent: null, driftIgnored: {},
+        versions: [
+          {
+            ver: 1, savedAt: '昨天 20:02', author: 'AI 生成文档（分支B）',
+            summary: '初版落盘文档：蓝牙信标签到 + 候补广播通知',
+            lineage: [
+              { type: 'doc', docId: 'f-req', ver: 1, label: '需求说明.md v1' },
+              { type: 'turn', branchId: 'b', turnId: 'b-t3', label: '分支B · 第3轮生成' }
+            ],
+            content: `# 方案 B：动态候补队列设计 (v1)\n- 蓝牙信标自动签到，超时 15 分钟自动释放。\n- 空位产生时向同楼层候补者广播通知，先到先得。`
+          },
+          {
+            ver: 2, savedAt: '昨天 20:20', author: 'AI 更新文档（分支B）',
+            summary: '适配需求 v2：改二维码+校园网 Wi-Fi 校验，新增 HOLD_FOR_WAITLIST 锁态',
+            lineage: [
+              { type: 'doc', docId: 'f-planB', ver: 1, label: '方案B_候补架构设计.md v1' },
+              { type: 'doc', docId: 'f-req', ver: 2, label: '需求说明.md v2' },
+              { type: 'turn', branchId: 'b', turnId: 'b-t4', label: '分支B · 第4轮更新' }
+            ],
+            content: `# 方案 B：动态候补与扫码签到架构设计 (v2)\n\n## 变更说明（响应 需求说明.md v2）\n- 取消蓝牙信标依赖，改为「桌面动态二维码 + 校园网子网 Token」双因子签到。\n- 状态机新增 HOLD_FOR_WAITLIST（候补锁定 3 分钟），防止空位被截胡。\n\n## 待核查项\n- 08:15 批量释放 112 个空位时，如何向候补队列推送通知才不引发 51% 冲突？`
+          }
+        ]
+      },
+      'f-load': {
+        id: 'f-load', folder: 'data/', title: '压测数据.csv', createdByAI: false,
+        diskVer: 1, diskDirty: false, diskContent: null, driftIgnored: {},
+        versions: [{
+          ver: 1, savedAt: '昨天 19:22', author: '工作区数据',
+          summary: '08:15 超时释放 112 座瞬间 QPS 860、冲突率高达 51.2%',
+          lineage: [{ type: 'origin', label: '工作区初始文件' }],
+          content: `时间段,并发请求(QPS),空座释放数,抢座冲突率,平均响应(ms)\n07:59:55,180,0,0.4%,42\n08:00:00,2410,600,38.6%,920\n08:15:00(超时释放),860,112,51.2%,680\n14:00:00(临时退座),210,18,19.5%,185`
+        }]
+      },
+      'f-fsm': {
+        id: 'f-fsm', folder: 'src/', title: 'booking-state.ts', createdByAI: false,
+        diskVer: 1, diskDirty: false, diskContent: null, driftIgnored: {},
+        versions: [{
+          ver: 1, savedAt: '昨天 19:25', author: '工作区代码',
+          summary: '座位状态机定义（待新增候补锁定态）',
+          lineage: [{ type: 'origin', label: '工作区代码文件' }],
+          content: `export type SeatStatus = 'FREE' | 'RESERVED' | 'CHECKED_IN' | 'RELEASED';\n\nexport interface Reservation {\n  id: string;\n  seatId: string;\n  userId: string;\n  status: SeatStatus;\n  checkInDeadline: number;\n}`
+        }]
+      },
+      'f-api': {
+        id: 'f-api', folder: 'docs/', title: '接口约定.md', createdByAI: false,
+        diskVer: 1, diskDirty: false, diskContent: null, driftIgnored: {},
+        versions: [{
+          ver: 1, savedAt: '昨天 19:26', author: '工作区文档',
+          summary: '校园服务号推送限频：单用户每 10 分钟最多 1 条',
+          lineage: [{ type: 'origin', label: '工作区初始文档' }],
+          content: `# 接口约定 (v1)\n- POST /api/seats/reserve  支持幂等键 Idempotency-Key\n- POST /api/seats/checkin  参数：seatCode, wifiSubnetToken\n- 校园服务号推送限频：单用户每 10 分钟最多 1 条`
+        }]
+      }
+    },
+    branches: {
+      'main': {
+        id: 'main', code: '主线', title: '摸清自习室占座与并发瓶颈', status: 'exploring',
+        summary: '已读需求 v1 与压测数据，定位 32% 爽约与 51% 释放冲突，并拆出两条平行方案。',
+        parentId: null, forkTurnIndex: 0, pos: { x: 240, y: 24 },
+        inputs: { 'f-req': 1, 'f-load': 1 }, iterated: {}, outputs: {}, refs: [],
+        turns: [
+          {
+            id: 'm-t1', starred: false, starTitle: '', time: '19:24',
+            user: '先读一下需求说明和压测数据，自习室预约系统最核心的两个问题是什么？', cites: [],
+            ai: '从 `需求说明.md (v1)` 和 `压测数据.csv (v1)` 看，最突出的问题有两个：\n1. **行为侧**：爽约率高达 **32%**，导致 08:15 集中释放 112 个空位；\n2. **系统侧**：08:00 放号冲突率 38.6%，而 08:15 超时释放瞬间冲突率反升到 **51.2%**。',
+            tools: [{ type: 'read', text: 'AI 自动读取并挂载了 需求说明.md (v1)、压测数据.csv (v1)' }],
+            snapshot: { 'f-req': 1, 'f-load': 1 }
+          },
+          {
+            id: 'm-t2', starred: false, starTitle: '', time: '19:31',
+            user: '结合 32% 爽约率和 51% 释放冲突，有哪些截然不同的架构思路值得分开探索？', cites: [],
+            ai: '建议拆成两条路线平行探索：\n- **分支 A（信用惩戒）**：改动最小，用规则压低爽约率；\n- **分支 B（动态候补）**：让临时空位自动精准递补。\n你可以直接点下方 **⑂ 从这里分支**，或点历史提问旁的 **✎ 改写并分支** 换问法另开分支。',
+            tools: [], snapshot: { 'f-req': 1, 'f-load': 1 }
+          }
+        ]
+      },
+      'a': {
+        id: 'a', code: 'A', title: '分支A：信用分与定时释放', status: 'exploring',
+        summary: '纯讨论未落盘文档；已标星信用惩戒三层规则，仍锁定需求 v1（与磁盘 v2 隔离）。',
+        parentId: 'main', forkTurnIndex: 2, pos: { x: 26, y: 235 },
+        inputs: { 'f-req': 1, 'f-load': 1 }, iterated: {}, outputs: {}, refs: [],
+        turns: [{
+          id: 'a-t3', starred: true, starTitle: '提前30分免扣+违约2次冻3天', time: '19:50',
+          user: '先走最轻量的信用惩戒路线，怎么设规则既有效又不误伤正常请假的同学？', cites: [],
+          ai: '建议三层行为规则：\n1. **提前 30 分钟取消不扣分**，鼓励主动释放座位；\n2. 迟到 15 分钟未签到自动释放并记违约 1 次；\n3. **30 天累计 2 次违约冻结预约 3 天**，但允许当天现场扫码捡漏。',
+          tools: [], snapshot: { 'f-req': 1, 'f-load': 1 }
+        }]
+      },
+      'b': {
+        id: 'b', code: 'B', title: '分支B：动态候补与扫码签到', status: 'adopted',
+        summary: '已采纳为主方案：原地迭代需求与方案至 v2，待通过 @ 融合 A/C 标星结论。',
+        parentId: 'main', forkTurnIndex: 2, pos: { x: 422, y: 235 },
+        inputs: { 'f-load': 1, 'f-fsm': 1 },
+        iterated: { 'f-req': { from: 1, to: 2 }, 'f-planB': { from: 1, to: 2 } },
+        outputs: {},
+        refs: [{ fromBranchId: 'a', turnId: 'a-t3', label: 'A·第3轮★ 提前30分免扣+违约2次冻3天' }, { fromBranchId: 'c', turnId: 'c-t5', label: 'C·第5轮★ 禁止广播，改队首1:1预锁' }],
+        turns: [
+          {
+            id: 'b-t3', starred: false, starTitle: '', time: '20:02',
+            user: '另一条思路：重点解决空位浪费，设计动态候补和签到方案并写份架构文档。', cites: [],
+            ai: '初版方案已直接落盘为 `docs/方案B_候补架构设计.md (v1)`。若图书馆硬件限制变化，直接在当前分支把 `需求说明.md` 升版到 v2 即可。',
+            tools: [{ type: 'doc', docId: 'f-planB', ver: 1, text: 'AI 已生成落盘文档《docs/方案B_候补架构设计.md v1》' }],
+            snapshot: { 'f-req': 1, 'f-load': 1, 'f-planB': 1 }
+          },
+          {
+            id: 'b-t4', starred: true, starTitle: '改二维码+Wi-Fi校验，加HOLD锁态', time: '20:20',
+            user: '刚和图书馆确认完，我把《需求说明》更新到 v2：禁止蓝牙信标，只能用桌面二维码 + 校园网 Wi-Fi。请更新方案文档。',
+            cites: [{ type: 'doc', docId: 'f-req', ver: 2, label: '需求说明.md v2' }],
+            ai: '已按 `需求说明.md (v2)`（分支 A 仍保留 v1 快照）更新 `docs/方案B_候补架构设计.md (v2)`：\n1. **零硬件双因子签到**：桌面动态二维码 + 校园网子网 Token；\n2. **状态机新增 `HOLD_FOR_WAITLIST`**：空位先锁给候补 3 分钟。\n\n注意：08:15 批量释放 112 座的并发通知风险建议单开分支核查。',
+            tools: [
+              { type: 'read', text: 'AI 自动比对 需求说明.md v1 → v2 并读取 booking-state.ts' },
+              { type: 'doc', docId: 'f-planB', ver: 2, text: 'AI 已更新落盘文档《docs/方案B_候补架构设计.md v2》' },
+              { type: 'propose', targetBranchId: 'c', text: 'AI 提议：并发推送风险适合单开分支核查，避免拉偏主线', btnText: '切到 分支C' }
+            ],
+            snapshot: { 'f-req': 2, 'f-load': 1, 'f-fsm': 1, 'f-planB': 2 }
+          }
+        ]
+      },
+      'c': {
+        id: 'c', code: 'C', title: '分支C：高峰候补并发风险核查', status: 'exploring',
+        summary: '已标星核心结论：禁止全员广播，改队首 1:1 预锁 3 分钟 + Lua 原子分配。',
+        parentId: 'b', forkTurnIndex: 4, pos: { x: 422, y: 460 },
+        inputs: { 'f-req': 2, 'f-load': 1, 'f-api': 1, 'f-planB': 2 }, iterated: {}, outputs: {}, refs: [],
+        turns: [{
+          id: 'c-t5', starred: true, starTitle: '禁止广播，改队首1:1预锁', time: '20:32',
+          user: '按压测数据和接口约定，08:15 同时释放 112 座如果广播通知候补队列，会出什么问题？',
+          cites: [{ type: 'doc', docId: 'f-load', ver: 1, label: '压测数据.csv v1' }, { type: 'doc', docId: 'f-api', ver: 1, label: '接口约定.md v1' }],
+          ai: '核查结论明确：**禁止全员广播通知。**\n1. 08:15 已有 860 QPS、**51.2% 冲突率**，广播会制造二次惊群效应，且撞上服务号 10 分钟限频；\n2. 推荐改为 **队首 1:1 独占预锁 3 分钟 + Redis Lua 原子扣减**。\n\n本轮已标星 `★`，回分支 B 时直接 `@分支C·第5轮` 即可带走。',
+          tools: [{ type: 'read', text: 'AI 读取 压测数据.csv (v1) 与 接口约定.md (v1) 完成核查' }],
+          snapshot: { 'f-req': 2, 'f-load': 1, 'f-api': 1, 'f-planB': 2 }
+        }]
+      },
+      'old': {
+        id: 'old', code: 'D', title: '分支D：人工巡查旧思路（已弃用）', status: 'archived',
+        summary: '早期评估人工巡查防占座成本过高，已归档折叠保留追溯。',
+        parentId: 'main', forkTurnIndex: 1, pos: { x: 26, y: 460 },
+        inputs: { 'f-req': 1 }, iterated: {}, outputs: {}, refs: [],
+        turns: [{
+          id: 'd-t2', starred: false, starTitle: '', time: '19:28',
+          user: '要不要靠图书馆管理员定时巡查来清理占座？', cites: [],
+          ai: '按 600 个座位规模估算，高频巡查人力成本过高且易引发纠纷，建议改为纯软件机制。',
+          tools: [], snapshot: { 'f-req': 1 }
+        }]
+      }
+    }
+  };
+}
+
+let S = createInitialState();
+const getActiveBranch = () => S.branches[S.activeBranchId];
+const getDocVer = (did, ver) => { const d = S.docs[did]; return d ? (d.versions.find(v=>v.ver===ver) || d.versions.at(-1)) : null; };
+function getAllBranchDocs(b){
+  const map = { ...(b.inputs||{}) };
+  for(const [did, it] of Object.entries(b.iterated||{})) map[did] = it.to;
+  for(const [did, v] of Object.entries(b.outputs||{})) map[did] = v;
+  return map;
+}
+function getBranchOutputDocs(b){
+  const map = {};
+  for(const [did, it] of Object.entries(b.iterated||{})) map[did] = it.to;
+  for(const [did, v] of Object.entries(b.outputs||{})) map[did] = v;
+  return map;
+}
+function setBranchDocVersion(b, did, newVer){
+  const prev = getAllBranchDocs(b)[did];
+  if(b.iterated[did]) b.iterated[did].to = newVer;
+  else if(b.outputs[did]){
+    const from = b.outputs[did];
+    if(newVer !== from){ delete b.outputs[did]; b.iterated[did] = { from, to: newVer }; }
+  } else if(b.inputs[did]){
+    const from = b.inputs[did];
+    if(newVer !== from){ delete b.inputs[did]; b.iterated[did] = { from, to: newVer }; }
+  } else if(prev){ b.iterated[did] = { from: prev, to: newVer }; }
+  else { b.inputs[did] = newVer; }
+}
+function getBranchTimeline(bid){
+  const b = S.branches[bid]; if(!b) return [];
+  let list = [];
+  if(b.parentId && S.branches[b.parentId]) list = getBranchTimeline(b.parentId).slice(0, b.forkTurnIndex).map(x=>({...x, inherited:true}));
+  const base = list.length;
+  b.turns.forEach((t, i) => {
+    list.push({ branchId:b.id, turnObj:t, turnId:t.id, starred:!!t.starred, starTitle:t.starTitle||'', time:t.time||'刚刚', turnNo:base+i+1, inherited:false, isForkStart:i===0&&!!b.parentId, ...t });
+  });
+  return list;
+}
+function autoStarTitle(aiText){
+  const clean = String(aiText||'').replace(/\*\*|`/g,'').split(/[。\n！!？?]/)[0].trim();
+  return (clean.slice(0, 14) || '重点结论') + (clean.length > 14 ? '…' : '');
+}
+function openTab(tab){
+  const ex = S.tabs.find(t=>t.id===tab.id);
+  if(!ex) S.tabs.push(tab); else Object.assign(ex, tab);
+  S.activeTabId = tab.id; renderCenter(); renderSide();
+}
+function openDocTab(docId, preferVer, diffMode=null){
+  const d = S.docs[docId]; if(!d) return;
+  const all = getAllBranchDocs(getActiveBranch());
+  const ver = preferVer || all[docId] || d.versions.at(-1).ver;
+  S.editingDocId = null; S.diffMode = diffMode;
+  openTab({ id:'doc:'+docId, type:'doc', docId, viewVer:ver, title:d.title });
+}
+function enterInnerCanvas(bid){
+  if(bid) S.activeBranchId = bid;
+  S.canvasView = 'inner'; S.activeTabId = 'canvas'; renderAll();
+}
+function openCompareTab(){
+  if(S.selectedCompare.length !== 2){ toast('请在对话分支画布勾选 2 个分支对比'); return; }
+  const [x,y] = S.selectedCompare;
+  openTab({ id:'compare:'+[x,y].sort().join('-'), type:'compare', pair:[x,y], title:'对比：'+S.branches[x].code+' vs '+S.branches[y].code });
+}
+function attachRef(ref){
+  if(S.attachedRefs.some(r=>r.key===ref.key)){ toast('已在引用列表中'); return; }
+  S.attachedRefs.push(ref); renderAttachedChips(); toast('已添加引用：'+ref.label);
+}
+
+/* Left Side Panel: File Tree OR Global Cross-Branch Search */
+function renderSide(){
+  $('colSide').classList.toggle('collapsed', !S.sideMode);
+  $('railFiles').classList.toggle('active', S.sideMode === 'files');
+  $('railSearch').classList.toggle('active', S.sideMode === 'search');
+  if(!S.sideMode) return;
+
+  if(S.sideMode === 'files'){
+    const b = getActiveBranch(), mounted = getAllBranchDocs(b), allDocs = Object.values(S.docs);
+    const q = S.fileQuery.trim().toLowerCase();
+    const filtered = allDocs.filter(d => (S.fileFilter!=='used' || mounted[d.id]) && (!q || d.title.toLowerCase().includes(q) || d.folder.toLowerCase().includes(q)));
+    const groups = {}; filtered.forEach(d => (groups[d.folder||'根目录'] ||= []).push(d));
+    let listHtml = '';
+    for(const [folder, items] of Object.entries(groups)){
+      const col = !!S.collapsedFolders[folder];
+      listHtml += `<div class="folder-row" data-toggle-folder="${esc(folder)}"><span>${col?'▸':'▾'}</span><span>📁 ${esc(folder)}</span></div>`;
+      if(!col){
+        listHtml += '<div class="folder-children">' + items.map(d => {
+          const mv = mounted[d.id], lv = d.versions.at(-1).ver, act = S.activeTabId==='doc:'+d.id;
+          const behind = mv && !d.diskDirty && mv !== d.diskVer;
+          const badge = d.diskDirty ? `<span class="dirty-tag">磁盘已变更</span>`
+            : mv ? `<span class="ver-badge ${behind?'stale':mv>1?'v2':''}" title="${behind?`分支锁 v${mv}，硬盘最新 v${d.diskVer}`:''}">v${mv}${behind?`≠盘v${d.diskVer}`:''}</span>` : '';
+          return `<div class="file-row ${act?'active':''}" data-open-doc="${d.id}">
+            <span>📄</span><span class="file-name">${esc(d.title)}</span>
+            ${d.createdByAI && !d.diskDirty ? '<span class="ai-tag">AI</span>' : ''}${badge}
+            <div class="file-acts">
+              <button class="mini-btn" data-mount-doc="${d.id}" title="加入当前分支">${mv?'✓':'+'}</button>
+              <button class="mini-btn" data-at-doc="${d.id}" data-at-ver="${mv||lv}" title="@引用">@</button>
+            </div>
+          </div>`;
+        }).join('') + '</div>';
+      }
+    }
+    const dirtyCnt = allDocs.filter(d=>d.diskDirty).length;
+    $('colSide').innerHTML = `
+      <div class="pane-head"><span class="pane-title">资源管理器 · 项目文件</span><span style="font-size:11px;color:var(--muted)">${Object.keys(mounted).length}/${allDocs.length} 已用</span></div>
+      <div class="side-tools">
+        <input class="search-input" id="fileSearch" value="${esc(S.fileQuery)}" placeholder="筛选文件名...">
+        <div class="seg" style="width:100%;display:grid;grid-template-columns:1fr 1fr">
+          <button class="${S.fileFilter==='all'?'active':''}" data-fmode="all">全部文件</button>
+          <button class="${S.fileFilter==='used'?'active':''}" data-fmode="used">当前分支已用</button>
+        </div>
+      </div>
+      <div class="side-list">${listHtml || '<div style="padding:16px;text-align:center;color:var(--muted);font-size:12px">无匹配文件</div>'}</div>
+      <div class="side-foot">
+        <button class="btn-warn btn-sm" id="btnSimDiskEdit" style="justify-content:center">⚡ 模拟 Typora 外部改盘（测试 L1）</button>
+        <div style="font-size:11px;color:var(--muted);line-height:1.4">${dirtyCnt ? `⚠️ 检测到 ${dirtyCnt} 份文件在外部改动，点文件可决定存为新版或暂保持旧锁。` : 'L1 快照存 .tracespace/，与 Git 仓库零冲突。'}</div>
+      </div>`;
+  } else {
+    // Global Cross-Branch Search Panel
+    const q = S.globalQuery.trim().toLowerCase(), f = S.globalFilter;
+    const hits = [];
+    Object.values(S.branches).forEach(br => {
+      if((f==='all' || f==='turn') && (!q || br.title.toLowerCase().includes(q) || br.summary.toLowerCase().includes(q))){
+        hits.push({ kind:'分支', cls:'', title:`[${br.code}] ${br.title}`, body:br.summary, action:`data-switch-branch="${br.id}"` });
+      }
+      const tl = getBranchTimeline(br.id).filter(t=>!t.inherited);
+      tl.forEach(t => {
+        const hay = `${t.starTitle} ${t.user} ${t.ai}`.toLowerCase();
+        if(q && !hay.includes(q)) return;
+        if(t.starred && (f==='all' || f==='star')){
+          hits.push({ kind:'★ 标星', cls:'star', title:`${br.code}·第${t.turnNo}轮 · ${t.starTitle||'重点轮次'}`, body:t.ai.replace(/\*\*/g,''), action:`data-jump-turn="${br.id}:${t.turnId}"` });
+        } else if(!t.starred && (f==='all' || f==='turn') && q){
+          hits.push({ kind:'对话', cls:'', title:`${br.code}·第${t.turnNo}轮 · ${t.user.slice(0,22)}`, body:t.ai.replace(/\*\*/g,''), action:`data-jump-turn="${br.id}:${t.turnId}"` });
+        }
+      });
+    });
+    if(f==='all' || f==='doc'){
+      Object.values(S.docs).forEach(d => {
+        d.versions.forEach(v => {
+          const hay = `${d.title} ${v.summary} ${v.content}`.toLowerCase();
+          if(q && !hay.includes(q)) return;
+          if(!q && v.ver !== d.versions.at(-1).ver) return;
+          hits.push({ kind:`文档 v${v.ver}`, cls:'', title:`${d.title} (v${v.ver})`, body:v.summary, action:`data-open-doc="${d.id}" data-doc-ver="${v.ver}"` });
+        });
+      });
+    }
+    const hitsHtml = hits.map(h => `<div class="search-hit" ${h.action}><div class="hit-head"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(h.title)}</span><span class="hit-kind ${h.cls}">${esc(h.kind)}</span></div><div class="hit-body">${esc(h.body)}</div></div>`).join('');
+    $('colSide').innerHTML = `
+      <div class="pane-head"><span class="pane-title">🔍 跨分支全局检索</span><span style="font-size:11px;color:var(--muted)">${hits.length} 条</span></div>
+      <div class="side-tools">
+        <input class="search-input" id="globalSearch" value="${esc(S.globalQuery)}" placeholder="搜标星、对话关键词（如 Lua / 二维码）...">
+        <div class="seg" style="width:100%;display:grid;grid-template-columns:repeat(4,1fr)">
+          <button class="${f==='all'?'active':''}" data-gfilter="all">全部</button>
+          <button class="${f==='star'?'active':''}" data-gfilter="star">★标星</button>
+          <button class="${f==='turn'?'active':''}" data-gfilter="turn">对话</button>
+          <button class="${f==='doc'?'active':''}" data-gfilter="doc">文档</button>
+        </div>
+      </div>
+      <div class="side-list">${hitsHtml || '<div style="padding:18px;text-align:center;color:var(--muted);font-size:12px">未找到匹配结果</div>'}</div>`;
+  }
+}
+
+function renderTabBar(){
+  $('tabBar').innerHTML = S.tabs.map(t => {
+    const ic = t.type==='canvas' ? '🗺' : t.type==='compare' ? '⇄' : '📄';
+    return `<div class="tab ${S.activeTabId===t.id?'active':''}" data-tab="${t.id}"><span>${ic}</span><span class="tab-title">${esc(t.title)}</span>${t.pinned?'':`<button class="tab-close" data-close-tab="${t.id}">×</button>`}</div>`;
+  }).join('');
+}
+
+function renderCenter(){
+  renderTabBar();
+  const tab = S.tabs.find(t=>t.id===S.activeTabId) || S.tabs[0];
+  if(tab.type==='canvas') renderCanvasTab();
+  else if(tab.type==='doc') renderDocTab(tab);
+  else if(tab.type==='compare') renderCompareTab(tab);
+}
+
+function visibleBranches(){
+  return Object.values(S.branches).filter(br => !S.hideArchived || br.status !== 'archived' || br.id === S.activeBranchId);
+}
+
+function renderCanvasTab(){
+  const b = getActiveBranch(), allDocs = getAllBranchDocs(b);
+  const archCount = Object.values(S.branches).filter(x=>x.status==='archived').length;
+  if(S.canvasView === 'outer'){
+    const vis = visibleBranches();
+    const sub = `<div class="subbar">
+      <div class="subbar-l">
+        <div class="seg"><button class="active" data-cview="outer">外层 · 对话分支 (${vis.length}/${Object.keys(S.branches).length})</button><button data-cview="inner">内层 · ${esc(b.code)} 文档演进 (${Object.keys(allDocs).length})</button></div>
+        <button class="btn-outline btn-sm" id="btnToggleHideArch" ${S.hideArchived?'style="border-color:var(--primary);color:var(--primary);background:var(--tint-strong)"':''}>${S.hideArchived?'已隐藏归档':'隐藏已归档'} (${archCount})</button>
+      </div>
+      <div class="subbar-r">
+        <button class="btn-outline btn-sm" id="btnNewMain">+ 新建主线</button>
+        <button class="btn-outline btn-sm" id="btnCompareSel" ${S.selectedCompare.length===2?'style="border-color:var(--primary);color:var(--primary);background:var(--tint-strong)"':''}>⇄ 对比已选 (${S.selectedCompare.length}/2)</button>
+      </div>
+    </div>`;
+    const nodes = vis.map(br => {
+      const tl = getBranchTimeline(br.id), isAct = br.id===S.activeBranchId, chk = S.selectedCompare.includes(br.id);
+      const tagCls = br.id==='a'?'a':br.id==='b'?'b':br.id==='c'?'c':br.id==='main'?'':'n';
+      const sm = STATUS_META[br.status || 'exploring'];
+      const starCnt = br.turns.filter(x=>x.starred).length;
+      const pills = Object.entries(getAllBranchDocs(br)).slice(0,2).map(([did,v])=>`<span class="mpill ${v>1?'v2':''}">📄 ${esc(S.docs[did].title.replace(/\.md$|\.csv$|\.ts$/,''))} v${v}</span>`).join('') + (starCnt ? `<span class="mpill star">★ ${starCnt} 标星</span>` : '');
+      return `<div class="bnode ${isAct?'active':''} ${br.status==='archived'?'archived':''}" data-bnode="${br.id}" style="left:${br.pos.x}px;top:${br.pos.y}px">
+        <div class="bnode-top">
+          <input type="checkbox" class="bnode-chk" data-cmp="${br.id}" ${chk?'checked':''}>
+          <span class="btag ${tagCls}">${esc(br.code)}</span>
+          <span class="bnode-title" title="${esc(br.title)}">${esc(br.title)}</span>
+          <button class="st-pill ${sm.cls}" data-cycle-status="${br.id}" title="点击切换分支状态（探索中/已采纳/已归档）">${sm.label}</button>
+        </div>
+        <div class="bnode-sum">${esc(br.summary)}</div>
+        <div class="bnode-pills">${pills}</div>
+        <div class="bnode-foot">
+          <span>${tl.length} 轮</span>
+          <div style="display:flex;gap:4px">
+            <button class="mini-btn" data-rename-branch="${br.id}" title="重命名分支">✎</button>
+            ${br.id!=='main'?`<button class="mini-btn" data-del-branch="${br.id}" title="删除分支">🗑</button>`:''}
+            <button class="mini-btn" data-at-branch="${br.id}" title="@引用">@</button>
+            <button class="enter-btn" data-enter-inner="${br.id}">内层 →</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    $('tabBody').innerHTML = sub + `<div class="canvas-wrap" id="canvasWrap"><div class="canvas-stage" id="canvasStage" style="transform:translate(${S.pan.x}px,${S.pan.y}px) scale(${S.zoom})"><svg class="canvas-svg" id="canvasSvg">${buildEdgesSvg()}</svg>${nodes}</div><div class="canvas-legend"><span><i class="leg-line"></i>实线：从某轮分叉</span><span><i class="leg-dash"></i>虚线：跨分支 @ 引用</span><span>点击状态标签可切「探索中/已采纳/已归档」</span></div><div class="canvas-hud"><button class="btn-ghost btn-sm" id="zoomOut">−</button><span>${Math.round(S.zoom*100)}%</span><button class="btn-ghost btn-sm" id="zoomIn">+</button><button class="btn-ghost btn-sm" id="zoomReset">适配</button></div></div>`;
+    bindCanvasInteractions();
+  } else {
+    // INNER CANVAS: 3-column Document Flow (Reference Inputs | In-place Iterated v1->v2 | Newly Created Outputs) + Starred Turns with Editable Short Titles
+    const inCards = Object.entries(b.inputs||{}).map(([did, v]) => {
+      const d = S.docs[did], vo = getDocVer(did, v);
+      const behind = !d.diskDirty && v !== d.diskVer;
+      return `<div class="dcard" data-open-doc="${did}" data-doc-ver="${v}">
+        <div class="dcard-top"><span>📄</span><span class="dcard-title">${esc(d.title)}</span><span class="ver-badge ${behind?'stale':v>1?'v2':''}">v${v}${behind?` (盘v${d.diskVer})`:''}</span></div>
+        <div class="dcard-sub">${esc(vo.summary)}</div>
+        <div class="dcard-foot"><span>只读参考</span><button class="mini-btn" data-at-doc="${did}" data-at-ver="${v}">@ 引用</button></div>
+      </div>`;
+    }).join('');
+    const refCards = (b.refs||[]).filter(r=>r.turnId).map(r => `<div class="dcard ref" data-jump-turn="${r.fromBranchId}:${r.turnId}">
+      <div class="dcard-top"><span>💬</span><span class="dcard-title">${esc(r.label)}</span></div>
+      <div class="dcard-sub">跨分支 @ 引用的对话轮次（点击跳回原文）</div>
+    </div>`).join('');
+
+    const iterCards = Object.entries(b.iterated||{}).map(([did, it]) => {
+      const d = S.docs[did], vo = getDocVer(did, it.to);
+      return `<div class="dcard iter" data-open-doc="${did}" data-doc-ver="${it.to}">
+        <div class="dcard-top"><span>🔄</span><span class="dcard-title">${esc(d.title)}</span>${d.createdByAI?'<span class="ai-tag">AI</span>':''}<span class="ver-badge v2">v${it.from} → v${it.to}</span></div>
+        <div class="dcard-sub">${esc(vo.summary)}</div>
+        <div class="dcard-foot"><span>本分支原地迭代（不重复占位）</span><button class="mini-btn" data-open-doc="${did}" data-doc-ver="${it.to}" data-open-diff="prev">Diff</button></div>
+      </div>`;
+    }).join('');
+
+    const outCards = Object.entries(b.outputs||{}).map(([did, v]) => {
+      const d = S.docs[did], vo = getDocVer(did, v);
+      return `<div class="dcard out" data-open-doc="${did}" data-doc-ver="${v}">
+        <div class="dcard-top"><span>📄</span><span class="dcard-title">${esc(d.title)}</span>${d.createdByAI?'<span class="ai-tag">AI生成</span>':''}<span class="ver-badge">v${v}</span></div>
+        <div class="dcard-sub">${esc(vo.summary)}</div>
+        <div class="dcard-foot"><span>本分支新建落盘</span><button class="mini-btn" data-at-doc="${did}" data-at-ver="${v}">@ 引用</button></div>
+      </div>`;
+    }).join('');
+
+    const starredTurns = getBranchTimeline(b.id).filter(x => !x.inherited && x.starred);
+    const starHtml = starredTurns.length ? starredTurns.map(st => `<div class="star-item" data-jump-turn="${b.id}:${st.turnId}">
+      <div class="star-item-body">
+        <div class="star-title-line">
+          <span class="star-short-tag">★ ${esc(st.starTitle || '未命名重点')}</span>
+          <span style="font-size:11px;color:var(--muted)">第 ${st.turnNo} 轮</span>
+        </div>
+        <div class="star-item-a">${esc(st.ai.replace(/\*\*/g,'').slice(0,96))}…</div>
+      </div>
+      <div style="display:flex;gap:5px;flex:none">
+        <button class="mini-btn" data-edit-star-title="${st.turnId}">✎ 改标题</button>
+        <button class="mini-btn" data-at-turn="${b.id}:${st.turnId}:${st.turnNo}">@ 引用</button>
+        <button class="mini-btn" data-turn-to-doc="${st.turnId}:${st.turnNo}">转为文档</button>
+      </div>
+    </div>`).join('') : `<div style="font-size:12px;color:var(--muted)">暂无标星轮次。在右侧任意 AI 回复下方点 <b>☆ 标星</b>，系统会自动生成一句话短标题并同步到这里。</div>`;
+
+    const sm = STATUS_META[b.status || 'exploring'];
+    $('tabBody').innerHTML = `<div class="subbar">
+      <div class="subbar-l"><button class="crumb-link" data-cview="outer">← 返回外层对话分支</button><span style="color:var(--muted)">/</span><b><span class="btag">${esc(b.code)}</span> ${esc(b.title)}</b><button class="st-pill ${sm.cls}" data-cycle-status="${b.id}">${sm.label}</button></div>
+      <div class="subbar-r"><button class="btn-outline btn-sm" id="btnNewDoc">+ 手动新建文档</button></div>
+    </div>
+    <div class="inner-canvas">
+      <div class="summary-strip">
+        <div><span style="font-size:11.5px;font-weight:700;color:var(--primary)">当前分支概要</span><div style="font-size:13px">${esc(b.summary)}</div></div>
+        <span style="font-size:11.5px;color:var(--muted);flex:none">同文档修改自动归入「原地迭代」列，不重复展示</span>
+      </div>
+
+      <div class="doc-flow">
+        <div class="flow-grid-3">
+          <div class="flow-col">
+            <div class="flow-col-title"><span>📥 输入 / 参考文档</span><span>${Object.keys(b.inputs||{}).length}</span></div>
+            <div class="flow-stack">${inCards || '<div style="font-size:12px;color:var(--muted)">暂无只读输入</div>'}${refCards}</div>
+          </div>
+          <div class="flow-col iter">
+            <div class="flow-col-title"><span>🔄 本分支原地迭代</span><span>${Object.keys(b.iterated||{}).length}</span></div>
+            <div class="flow-stack">${iterCards || '<div style="font-size:12px;color:var(--muted);padding:8px;border:1px dashed #E5C878;border-radius:8px">同一文档在本分支内改出新版本时，直接在此展示 v1 → v2 演进。</div>'}</div>
+          </div>
+          <div class="flow-col out">
+            <div class="flow-col-title"><span>📤 本分支新建产出</span><span>${Object.keys(b.outputs||{}).length}</span></div>
+            <div class="flow-stack">${outCards || '<div style="font-size:12px;color:var(--muted);padding:8px;border:1px dashed #A7D7C9;border-radius:8px">本分支暂未新建独立文档，可点右上角新建或让 AI 落盘生成。</div>'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="starred-box">
+        <div class="starred-head"><span style="font-weight:700;font-size:13px;color:#92400E">⭐ 本分支标星重点轮次 (${starredTurns.length})</span><span style="font-size:11.5px;color:var(--muted)">带一句话短结论标题 · 可改标题 · 点击回跳右侧原文</span></div>
+        <div class="starred-list">${starHtml}</div>
+      </div>
+    </div>`;
+  }
+}
+
+function buildEdgesSvg(){
+  let svg = ''; const W = 264, H = 148;
+  const visSet = new Set(visibleBranches().map(x=>x.id));
+  visibleBranches().forEach(br => {
+    if(br.parentId && visSet.has(br.parentId)){
+      const p = S.branches[br.parentId], x1=p.pos.x+W/2, y1=p.pos.y+H, x2=br.pos.x+W/2, y2=br.pos.y, my=(y1+y2)/2;
+      svg += `<path class="edge-fork" d="M${x1} ${y1} C${x1} ${my}, ${x2} ${my}, ${x2} ${y2}"/>`;
+      const lbl=`从第 ${br.forkTurnIndex} 轮分出`, bw=lbl.length*10+16, lx=(x1+x2)/2;
+      svg += `<rect class="edge-label-bg" x="${lx-bw/2}" y="${my-10}" width="${bw}" height="20" rx="6"/><text class="edge-label-txt" x="${lx}" y="${my+4}" text-anchor="middle">${lbl}</text>`;
+    }
+    (br.refs||[]).forEach(r => {
+      if(!visSet.has(r.fromBranchId)) return;
+      const src = S.branches[r.fromBranchId];
+      const path = src.pos.x < br.pos.x
+        ? `M${src.pos.x+W} ${src.pos.y+65} Q${(src.pos.x+W+br.pos.x)/2} ${src.pos.y+15} ${br.pos.x} ${br.pos.y+65}`
+        : `M${src.pos.x+W/2} ${src.pos.y} Q${br.pos.x+W+45} ${(src.pos.y+br.pos.y)/2} ${br.pos.x+W} ${br.pos.y+75}`;
+      svg += `<path class="edge-ref" d="${path}"/>`;
+    });
+  });
+  return svg;
+}
+
+function renderDiffHtml(title, oldText, newText){
+  const aL = oldText.split('\n'), bL = newText.split('\n'), aS = new Set(aL), bS = new Set(bL);
+  return `<div class="diff-box"><div class="diff-head">${esc(title)}</div>` +
+    aL.map(l=>`<div class="diff-line ${bS.has(l)?'diff-eq':'diff-del'}">${bS.has(l)?'  ':'- '}${esc(l)}</div>`).join('') +
+    bL.filter(l=>!aS.has(l)).map(l=>`<div class="diff-line diff-add">+ ${esc(l)}</div>`).join('') + `</div>`;
+}
+
+function renderDocTab(tab){
+  const d = S.docs[tab.docId]; if(!d){ S.activeTabId='canvas'; renderCenter(); return; }
+  const b = getActiveBranch(), all = getAllBranchDocs(b), vo = getDocVer(d.id, tab.viewVer), locked = all[d.id];
+  const isEditing = S.editingDocId === d.id;
+  const verOpts = d.versions.map(v=>`<option value="${v.ver}" ${v.ver===vo.ver?'selected':''}>v${v.ver} · ${esc(v.savedAt)} (${esc(v.author)})</option>`).join('');
+  const linHtml = (vo.lineage||[]).map(n =>
+    n.type==='turn' ? `<button class="lin-node turn" data-jump-turn="${n.branchId}:${n.turnId}">💬 ${esc(n.label)}</button>`
+    : n.type==='doc' ? `<button class="lin-node" data-open-doc="${n.docId}" data-doc-ver="${n.ver}" style="cursor:pointer">📄 ${esc(n.label)}</button>`
+    : `<span class="lin-node">${esc(n.label)}</span>`
+  ).join('<span class="lin-arrow">+</span>') + `<span class="lin-arrow">→</span><span class="lin-node cur">📄 ${esc(d.title)} v${vo.ver}</span>`;
+  const usage = Object.values(S.branches).filter(x=>getAllBranchDocs(x)[d.id]).map(x=>`<button class="usage-chip" data-switch-branch="${x.id}">${esc(x.code)} 锁定 <b>v${getAllBranchDocs(x)[d.id]}</b>${x.id===b.id?'（当前）':''}</button>`).join('') || '<span>未挂载</span>';
+
+  // L1 File Version Sync Banner
+  let syncBanner = '';
+  if(d.diskDirty && !d.driftIgnored[b.id]){
+    syncBanner = `<div class="sync-banner dirty">
+      <div><b>⚡ 磁盘已变更（尚未存为新版本）</b> · 检测到外部编辑器修改了硬盘文件，TraceSpace 快照独立存 .tracespace/ 与 Git 零冲突。</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn-outline btn-sm" id="btnDiffDisk">${S.diffMode==='disk'?'关闭对比':'对比硬盘变更'}</button>
+        <button class="btn-primary btn-sm" id="btnIngestDisk">存为 v${d.versions.length+1}（当前分支采用）</button>
+        <button class="btn-outline btn-sm" id="btnIgnoreDrift">暂不更新，继续用 v${locked||vo.ver}</button>
+      </div>
+    </div>`;
+  } else if(locked && locked !== d.diskVer){
+    syncBanner = `<div class="sync-banner behind">
+      <div>📌 当前分支「${esc(b.code)}」锁定快照 <b>v${locked}</b>，硬盘工作文件为 <b>v${d.diskVer}</b>（切回旧分支不自动覆写硬盘）。</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn-outline btn-sm" id="btnDiffDisk">${S.diffMode==='disk'?'看正文':`对比 v${vo.ver} ↔ 硬盘 v${d.diskVer}`}</button>
+        <button class="btn-outline btn-sm" id="btnCheckoutDisk">恢复 v${vo.ver} 到硬盘</button>
+      </div>
+    </div>`;
+  }
+
+  let body = '';
+  if(isEditing){
+    body = `<div><textarea class="editor-area" id="docEditor">${esc(vo.content)}</textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px">
+        <span style="font-size:12px;color:var(--muted)">保存将生成快照 <b>v${d.versions.length+1}</b>，仅更新当前分支「${esc(b.code)}」，其他分支不受影响。</span>
+        <div style="display:flex;gap:8px"><button class="btn-outline btn-sm" id="btnCancelDocEdit">取消</button><button class="btn-primary btn-sm" id="btnSaveDocVer">保存新版本 v${d.versions.length+1} 并写盘</button></div>
+      </div></div>`;
+  } else if(S.diffMode === 'disk'){
+    const diskTxt = d.diskDirty && d.diskContent ? d.diskContent : getDocVer(d.id, d.diskVer).content;
+    body = renderDiffHtml(`当前查看 v${vo.ver} ↔ 硬盘文件（${d.diskDirty?'外部未存版改动':'v'+d.diskVer}）`, vo.content, diskTxt);
+  } else if(S.diffMode === 'prev' && d.versions.length > 1){
+    const prev = d.versions[Math.max(0, vo.ver-2)] || d.versions[0];
+    body = renderDiffHtml(`v${prev.ver} → v${vo.ver} 快照变更对照`, prev.content, vo.content);
+  } else {
+    body = `<div class="content-box ${/\.(ts|js|py|csv|json)$/.test(d.title)?'code':''}">${esc(vo.content)}</div>`;
+  }
+
+  $('tabBody').innerHTML = `<div class="detail-wrap">
+    <div class="detail-head">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:18px">📄</span><h2 class="detail-title">${esc(d.title)}</h2>
+          ${d.createdByAI?'<span class="ai-tag">AI 生成文档</span>':''}<span class="ver-badge ${vo.ver>1?'v2':''}">v${vo.ver}</span>
+          ${locked && locked!==vo.ver ? `<button class="btn-primary btn-sm" id="btnAdoptVer">让「${esc(b.code)}」锁定 v${vo.ver}</button>` : ''}
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">${esc(d.folder+d.title)} · ${esc(vo.author)} · 硬盘当前：${d.diskDirty?'外部已改（未存版）':'v'+d.diskVer}</div>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <select id="selDocVer" class="search-input" style="width:auto;height:30px">${verOpts}</select>
+        ${d.versions.length>1 ? `<button class="btn-outline btn-sm" id="btnToggleDiff">${S.diffMode==='prev'?'看正文':'历史版本 Diff'}</button>` : ''}
+        <button class="btn-outline btn-sm" id="btnEditDoc">手动编辑升版</button>
+        <button class="btn-outline btn-sm" data-at-doc="${d.id}" data-at-ver="${vo.ver}">@ 引用</button>
+      </div>
+    </div>
+    ${syncBanner}
+    <div class="lineage-box">
+      <div class="lineage-title"><span>演进关系（系统自动记录 · 点击对话轮次可回跳原文）</span><span>共 ${d.versions.length} 版</span></div>
+      <div class="lineage-chain">${linHtml}</div>
+      <div class="usage-row"><span>各分支锁定版本：</span>${usage}</div>
+    </div>
+    ${body}
+  </div>`;
+}
+
+function renderCompareTab(tab){
+  const [xId,yId] = tab.pair, bx = S.branches[xId], by = S.branches[yId]; if(!bx||!by) return;
+  const dx = getAllBranchDocs(bx), dy = getAllBranchDocs(by);
+  const allIds = Array.from(new Set([...Object.keys(dx), ...Object.keys(dy)]));
+  const docRows = allIds.map(did => {
+    const d = S.docs[did], vx = dx[did], vy = dy[did], diff = vx !== vy;
+    return `<tr><td><b>📄 ${esc(d.title)}</b></td>
+      <td class="${diff?'cmp-diff-cell':''}">${vx?`<span class="ver-badge ${vx>1?'v2':''}">v${vx}</span> ${esc(getDocVer(did,vx).summary)}`:'<span style="color:var(--muted)">未选用</span>'}</td>
+      <td class="${diff?'cmp-diff-cell':''}">${vy?`<span class="ver-badge ${vy>1?'v2':''}">v${vy}</span> ${esc(getDocVer(did,vy).summary)}`:'<span style="color:var(--muted)">未选用</span>'}</td>
+      <td>${diff && d.versions.length>1 ? `<button class="mini-btn" data-open-doc="${did}" data-doc-ver="${Math.max(vx||1,vy||1)}" data-open-diff="prev">看 Diff</button>` : '<span style="font-size:11px;color:var(--muted)">一致</span>'}</td></tr>`;
+  }).join('');
+
+  const sx = getBranchTimeline(bx.id).filter(t=>!t.inherited && t.starred);
+  const sy = getBranchTimeline(by.id).filter(t=>!t.inherited && t.starred);
+  const renderStarCol = (br, arr) => arr.length ? arr.map(st => `<div class="star-item" style="margin-bottom:6px" data-jump-turn="${br.id}:${st.turnId}"><div><div class="star-short-tag">★ ${esc(st.starTitle||'重点轮次')} <span style="font-weight:400;font-size:11px;color:var(--muted)">第${st.turnNo}轮</span></div><div class="star-item-a">${esc(st.ai.replace(/\*\*/g,'').slice(0,72))}…</div></div></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">暂无标星轮次</div>';
+
+  const ox = getBranchOutputDocs(bx), oy = getBranchOutputDocs(by);
+  const renderOutCol = (obj) => Object.keys(obj).length ? Object.entries(obj).map(([did,v])=>`<div style="margin-bottom:5px"><button class="usage-chip" data-open-doc="${did}" data-doc-ver="${v}">📄 ${esc(S.docs[did].title)} <b>v${v}</b></button></div>`).join('') : '<div style="font-size:12px;color:var(--muted)">纯讨论，未修改或新建文档</div>';
+
+  $('tabBody').innerHTML = `<div class="cmp-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+      <div><h2 style="margin:0;font-size:17px">分支对比：${esc(bx.title)} vs ${esc(by.title)}</h2><div style="font-size:12px;color:var(--muted)">三栏结构：文档版本矩阵 + 标星重点对照 + 产出清单差异</div></div>
+      <button class="btn-primary btn-sm" id="btnSynthCompare" data-x="${bx.id}" data-y="${by.id}">在右侧发起综合（自动 @ 两侧）</button>
+    </div>
+
+    <div class="cmp-sec">
+      <div class="cmp-sec-title"><span>① 文档版本差异矩阵</span><span style="font-size:11.5px;font-weight:400;color:var(--muted)">黄色高亮表示两侧锁定版本不同</span></div>
+      <table class="cmp-table"><thead><tr><th style="width:24%">文档</th><th style="width:33%">${esc(bx.code)} 锁定版本</th><th style="width:33%">${esc(by.code)} 锁定版本</th><th style="width:10%">操作</th></tr></thead><tbody>${docRows}</tbody></table>
+    </div>
+
+    <div class="cmp-sec">
+      <div class="cmp-sec-title"><span>② 双方 ⭐ 标星重点轮次对照</span><span style="font-size:11.5px;font-weight:400;color:var(--muted)">点击任意条可跳回原对话</span></div>
+      <div class="cmp-grid">
+        <div class="cmp-card"><div style="margin-bottom:7px"><span class="btag a">${esc(bx.code)}</span> <b>${esc(bx.title)}</b></div>${renderStarCol(bx, sx)}</div>
+        <div class="cmp-card"><div style="margin-bottom:7px"><span class="btag b">${esc(by.code)}</span> <b>${esc(by.title)}</b></div>${renderStarCol(by, sy)}</div>
+      </div>
+    </div>
+
+    <div class="cmp-sec">
+      <div class="cmp-sec-title"><span>③ 产出与迭代文档清单差异</span></div>
+      <div class="cmp-grid">
+        <div class="cmp-card"><div style="margin-bottom:6px;font-weight:700">${esc(bx.code)} 产出/修改文档</div>${renderOutCol(ox)}</div>
+        <div class="cmp-card"><div style="margin-bottom:6px;font-weight:700">${esc(by.code)} 产出/修改文档</div>${renderOutCol(oy)}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderChat(){
+  const b = getActiveBranch(), parent = b.parentId ? S.branches[b.parentId] : null;
+  const docCount = Object.keys(getAllBranchDocs(b)).length, sm = STATUS_META[b.status || 'exploring'];
+  $('chatHead').innerHTML = `<div>
+    <div class="chat-btitle"><span class="btag ${b.id==='a'?'a':b.id==='b'?'b':b.id==='c'?'c':b.id==='main'?'':'n'}">${esc(b.code)}</span><span>${esc(b.title)}</span><button class="st-pill ${sm.cls}" data-cycle-status="${b.id}">${sm.label}</button></div>
+    <div class="chat-origin">${parent ? `<span>分叉自</span><button class="link-btn" data-switch-branch="${parent.id}">${esc(parent.code)} · 第 ${b.forkTurnIndex} 轮</button>` : '<span>任务主线 · 与 DSH Session 1:1 映射</span>'}</div>
+  </div>
+  <div style="display:flex;gap:6px;flex:none">
+    <button class="btn-outline btn-sm" data-enter-inner="${b.id}">内层文档 (${docCount})</button>
+  </div>`;
+
+  const tl = getBranchTimeline(b.id);
+  $('chatFeed').innerHTML = tl.map(item => {
+    const div = item.isForkStart ? `<div class="fork-divider">以下从 ${esc(S.branches[b.parentId]?.code)} 第 ${b.forkTurnIndex} 轮分叉独立探索</div>` : '';
+    const turnKey = item.branchId + ':' + item.turnId, isEditing = S.editingTurnKey === turnKey;
+    const citesHtml = (item.cites||[]).length ? `<div class="cite-row">${item.cites.map(c=>`<span class="cite-chip" data-preview-cite='${esc(JSON.stringify(c))}'>@${esc(c.label)}</span>`).join('')}</div>` : '';
+    const toolsHtml = (item.tools||[]).map(tl =>
+      tl.type==='read' ? `<div class="ai-tool-card read">🔍 ${esc(tl.text)}</div>`
+      : tl.type==='doc' ? `<div class="ai-tool-card"><span>📄 ${esc(tl.text)}</span><button class="btn-outline btn-sm" data-open-doc="${tl.docId}" data-doc-ver="${tl.ver}">打开文档</button></div>`
+      : tl.type==='propose' ? `<div class="ai-tool-card propose"><span>🌿 ${esc(tl.text)}</span><button class="btn-primary btn-sm" ${tl.targetBranchId?`data-switch-branch="${tl.targetBranchId}"`:`data-fork-turn="${item.turnNo}"`}>${esc(tl.btnText||'一键新建分支')}</button></div>` : ''
+    ).join('');
+    const snapOpen = S.openSnapTurnId === item.turnId;
+    const snapItems = Object.entries(item.snapshot||{}).map(([did,v])=>`${S.docs[did]?.title||did} v${v}`).join(' · ');
+    return `${div}<div class="turn-box ${item.inherited?'inherited':''}" id="turn-${item.turnId}">
+      <div class="user-row">${isEditing ? `<div class="edit-prompt-box"><div style="font-size:12px;font-weight:700;color:var(--primary)">✎ 改写第 ${item.turnNo} 轮提问并新建分支（继承前 ${item.turnNo-1} 轮，原分支完好保留）</div><textarea id="editPromptArea">${esc(item.user)}</textarea><div class="edit-prompt-actions"><button class="btn-ghost btn-sm" id="btnCancelEditTurn">取消</button><button class="btn-primary btn-sm" data-submit-edit-fork="${item.turnNo}">改写并新建分支</button></div></div>`
+        : `<div class="user-bubble">${citesHtml}${esc(item.user)}</div><div class="turn-meta"><span>第 ${item.turnNo} 轮${item.inherited?' · 继承':''}</span><button class="act-chip" data-edit-turn="${turnKey}">✎ 改写并分支</button></div>`}
+      </div>
+      <div class="ai-row"><div class="ai-ava">AI</div><div class="ai-body">${toolsHtml}<div class="ai-text">${md(item.ai)}</div>
+        <div class="ai-acts">
+          <button class="act-chip" data-fork-turn="${item.turnNo}" title="从本轮回答后新建独立分支">⑂ 从这里分支</button>
+          ${!item.inherited ? `<button class="act-chip ${item.starred?'starred':''}" data-toggle-star="${item.turnId}" title="标星并生成短结论标题">${item.starred?`★ ${esc(item.starTitle||'已标星')}`:'☆ 标星'}</button>` : ''}
+          <button class="act-chip" data-at-turn="${item.branchId}:${item.turnId}:${item.turnNo}">@ 引用此轮</button>
+          <button class="act-chip" data-toggle-snap="${item.turnId}">📋 快照</button>
+        </div>
+        ${snapOpen ? `<div class="snap-box"><b>第 ${item.turnNo} 轮自动固定的文档快照</b><span>${esc(snapItems||'无')}</span></div>` : ''}
+      </div></div>
+    </div>`;
+  }).join('');
+
+  $('turnMinimap').innerHTML = tl.map((item, idx) => `
+    <button class="mdot ${item.starred?'starred':''} ${idx===tl.length-1?'cur':''}" data-mini-jump="${item.turnId}" data-mini-idx="${idx}" title="第 ${item.turnNo} 轮">${item.starred?'★':''}</button>
+  `).join('');
+  renderAttachedChips();
+}
+
+function renderAttachedChips(){
+  $('attachedChips').innerHTML = S.attachedRefs.map((r,i)=>`<span class="achip"><span class="preview-trig" data-preview-ref="${i}" title="点击预览">${esc('@'+r.label)}</span><button data-remove-ref="${i}">×</button></span>`).join('');
+}
+
+function renderAtPopover(tab='branches'){
+  const pop = $('atPopover'); let body = '';
+  if(tab==='branches'){
+    body = Object.values(S.branches).filter(br=>br.status!=='archived').map(br => {
+      const tl = getBranchTimeline(br.id).slice().sort((a,b)=>(b.starred?1:0)-(a.starred?1:0));
+      const turns = tl.map(t=>`<div class="at-turn-row" data-pick-at='${esc(JSON.stringify({ key:`turn:${br.id}:${t.turnId}`, type:'turn', branchId:br.id, turnId:t.turnId, label:`${br.code}·第${t.turnNo}轮${t.starred?'★ '+(t.starTitle||''):''}`, preview:`【${br.title} 第${t.turnNo}轮${t.starTitle?' · '+t.starTitle:''}】\n问：${t.user}\n答：${t.ai}` }))}'><span>${t.starred?`★ <b>${esc(t.starTitle||'重点')}</b> · `:''}第 ${t.turnNo} 轮：${esc(t.user.slice(0,20))}…</span><span style="font-size:11px;color:var(--muted)">选此轮</span></div>`).join('');
+      return `<div style="margin-bottom:6px"><div class="at-item"><div style="display:flex;align-items:center;gap:6px"><span class="btag">${esc(br.code)}</span><b>${esc(br.title)}</b></div><div style="display:flex;gap:5px">
+        <button class="mini-btn" data-pick-at='${esc(JSON.stringify({ key:`branch:${br.id}:sum`, type:'branch', branchId:br.id, label:`${br.code}(整段摘要)`, preview:`【整段摘要：${br.title}】\n${br.summary}` }))}'>整段摘要</button>
+        <button class="mini-btn" data-pick-at='${esc(JSON.stringify({ key:`branch:${br.id}:full`, type:'branch', branchId:br.id, label:`${br.code}(完整${tl.length}轮)`, preview:getBranchTimeline(br.id).map(t=>`[第${t.turnNo}轮] 问：${t.user}\n答：${t.ai}`).join('\n\n') }))}'>完整全文</button>
+      </div></div><div class="at-turn-list">${turns}</div></div>`;
+    }).join('');
+  } else {
+    body = Object.values(S.docs).map(d => {
+      const lv = d.versions.at(-1);
+      return `<div class="at-item" data-pick-at='${esc(JSON.stringify({ key:`doc:${d.id}:v${lv.ver}`, type:'doc', docId:d.id, ver:lv.ver, label:`${d.title} v${lv.ver}`, preview:lv.content }))}'>
+        <div style="display:flex;align-items:center;gap:6px"><span>📄</span><b>${esc(d.title)}</b><span class="ver-badge ${lv.ver>1?'v2':''}">v${lv.ver}</span></div>
+        <span style="font-size:11.5px;color:var(--muted)">${esc(lv.summary.slice(0,22))}</span></div>`;
+    }).join('');
+  }
+  pop.innerHTML = `<div class="at-head"><div class="seg"><button class="${tab==='branches'?'active':''}" data-at-tab="branches">对话分支（★标星置顶）</button><button class="${tab==='docs'?'active':''}" data-at-tab="docs">项目文档</button></div><button class="btn-ghost btn-sm" id="btnCloseAt">完成</button></div><div class="at-body">${body}</div>`;
+  pop.classList.add('open');
+}
+
+function forkFromTurn(turnNo, rewrittenPrompt){
+  const parent = getActiveBranch(), tl = getBranchTimeline(parent.id);
+  const keep = rewrittenPrompt ? Math.max(0, turnNo-1) : turnNo;
+  const baseSnap = keep > 0 ? { ...(tl[keep-1]?.snapshot || getAllBranchDocs(parent)) } : { ...getAllBranchDocs(parent) };
+  const idx = Object.keys(S.branches).length, code = String.fromCharCode(64+idx), id = nextId('br');
+  const newBr = {
+    id, code, status: 'exploring',
+    title: rewrittenPrompt ? `分支${code}：改写第${turnNo}轮` : `分支${code}：从第${turnNo}轮探索`,
+    summary: `从 ${parent.code} 第 ${keep} 轮分叉，独立继承当时文档快照锁。`,
+    parentId: parent.id, forkTurnIndex: keep, pos: { x: Math.min(700, parent.pos.x+140), y: parent.pos.y+210 },
+    inputs: baseSnap, iterated: {}, outputs: {}, refs: [], turns: []
+  };
+  if(rewrittenPrompt){
+    newBr.turns.push({ id: nextId('t'), starred: false, starTitle: '', time: '刚刚', user: rewrittenPrompt, cites: [], ai: `已按改写后的提问新建独立分支「${code}」（与底层 DSH Session 1:1 映射），原分支「${parent.code}」及后续讨论完好保留。`, tools: [], snapshot: {...baseSnap} });
+  }
+  S.branches[id] = newBr; S.activeBranchId = id; S.editingTurnKey = null; S.canvasView = 'outer'; S.activeTabId = 'canvas';
+  renderAll(); toast(`已新建分支「${newBr.title}」`);
+}
+
+function sendChatMessage(){
+  const txt = $('chatInput').value.trim(); if(!txt) return;
+  const b = getActiveBranch(), cites = S.attachedRefs.map(r=>({...r}));
+  cites.forEach(c => {
+    if(c.branchId && c.branchId !== b.id && !b.refs.some(x=>x.fromBranchId===c.branchId && x.turnId===c.turnId)){
+      b.refs.push({ fromBranchId:c.branchId, turnId:c.turnId, label:'@'+c.label });
+    }
+    if(c.docId && c.ver && !getAllBranchDocs(b)[c.docId]) b.inputs[c.docId] = c.ver;
+  });
+  const citeNames = cites.map(c=>`「${c.label}」`).join('、'), turnId = nextId('t'), turnNo = getBranchTimeline(b.id).length+1;
+  let aiText = '', tools = [];
+  if(cites.length >= 2 || /综合|最终|生成文档|落盘/.test(txt)){
+    const docId = nextId('doc');
+    const content = `# 校园自习室预约系统 · 最终落地方案 (v1)\n\n## 引用来源\n${cites.map(c=>'- @'+c.label).join('\n')||'- 当前分支'}\n\n## 最终结论\n1. 二维码 + 校园网 Wi-Fi 校验签到；\n2. 信用分兜底规则（提前 30 分钟免扣、30 天违约 2 次冻结 3 天）；\n3. 队首 1:1 预锁 3 分钟顺序递补防惊群。`;
+    S.docs[docId] = {
+      id: docId, folder: 'docs/', title: `最终落地方案_${b.code}.md`, createdByAI: true,
+      diskVer: 1, diskDirty: false, diskContent: content, driftIgnored: {},
+      versions: [{
+        ver: 1, savedAt: '刚刚', author: `AI 生成文档（${b.code}）`,
+        summary: `融合 ${citeNames||'当前讨论'} 生成并落盘的正式文档`,
+        lineage: [
+          ...cites.map(c=>c.docId?{type:'doc',docId:c.docId,ver:c.ver,label:c.label}:{type:'turn',branchId:c.branchId,turnId:c.turnId||'a-t3',label:c.label}),
+          { type:'turn', branchId:b.id, turnId, label:`${b.code} · 第${turnNo}轮` }
+        ],
+        content
+      }]
+    };
+    b.outputs[docId] = 1;
+    aiText = `已融合 ${citeNames||'当前上下文'}，并生成落盘文档 \`docs/最终落地方案_${b.code}.md (v1)\`（已挂入内层「新建产出」列与左侧文件树）。`;
+    tools = [{ type:'doc', docId, ver:1, text:`AI 已生成并落盘文档《docs/最终落地方案_${b.code}.md v1》` }];
+  } else {
+    aiText = `${citeNames?`已注入 ${citeNames}，`:''}基于当前分支「${b.code}」锁定的 ${Object.keys(getAllBranchDocs(b)).length} 份文档快照作出回复。\n- 觉得有价值可以点下方 **☆ 标星**（自动生成短标题）；需要换思路可直接点 **⑂ 从这里分支**。`;
+  }
+  b.turns.push({ id:turnId, starred:false, starTitle:'', time:'刚刚', user:txt, cites, ai:aiText, tools, snapshot:{...getAllBranchDocs(b)} });
+  $('chatInput').value = ''; S.attachedRefs = []; renderAll(); $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+}
+
+function bindCanvasInteractions(){
+  const wrap = $('canvasWrap'), stage = $('canvasStage'); if(!wrap) return;
+  let dragging = null, panning = false, sx=0, sy=0, ox=0, oy=0, moved=false;
+  wrap.onmousedown = e => {
+    if(e.target.closest('button,input')) return;
+    const nodeEl = e.target.closest('.bnode');
+    if(nodeEl){ dragging=S.branches[nodeEl.dataset.bnode]; sx=e.clientX; sy=e.clientY; ox=dragging.pos.x; oy=dragging.pos.y; moved=false; }
+    else { panning=true; sx=e.clientX; sy=e.clientY; ox=S.pan.x; oy=S.pan.y; }
+  };
+  window.onmousemove = e => {
+    if(dragging){
+      const dx=(e.clientX-sx)/S.zoom, dy=(e.clientY-sy)/S.zoom;
+      if(Math.abs(dx)>3||Math.abs(dy)>3) moved=true;
+      dragging.pos.x=Math.max(10,Math.round(ox+dx)); dragging.pos.y=Math.max(10,Math.round(oy+dy));
+      const el=stage.querySelector(`[data-bnode="${dragging.id}"]`);
+      if(el){ el.style.left=dragging.pos.x+'px'; el.style.top=dragging.pos.y+'px'; }
+      const svg=$('canvasSvg'); if(svg) svg.innerHTML=buildEdgesSvg();
+    } else if(panning){
+      S.pan.x=ox+(e.clientX-sx); S.pan.y=oy+(e.clientY-sy);
+      stage.style.transform=`translate(${S.pan.x}px,${S.pan.y}px) scale(${S.zoom})`;
+    }
+  };
+  window.onmouseup = () => { if(dragging && !moved){ S.activeBranchId=dragging.id; renderAll(); } dragging=null; panning=false; };
+  wrap.ondblclick = e => { const n = e.target.closest('.bnode'); if(n && !e.target.closest('button,input')) enterInnerCanvas(n.dataset.bnode); };
+  wrap.onwheel = e => {
+    e.preventDefault(); S.zoom=Math.max(0.6,Math.min(1.35,+(S.zoom+(e.deltaY<0?0.08:-0.08)).toFixed(2)));
+    stage.style.transform=`translate(${S.pan.x}px,${S.pan.y}px) scale(${S.zoom})`;
+    const sp=wrap.querySelector('.canvas-hud span'); if(sp) sp.textContent=Math.round(S.zoom*100)+'%';
+  };
+}
+
+function showModal(title, html){ $('modalTitle').textContent=title; $('modalBody').innerHTML=html; $('modalMask').classList.add('open'); }
+function renderAll(){ renderSide(); renderCenter(); renderChat(); }
+
+$('turnMinimap').addEventListener('mouseover', e => {
+  const dot = e.target.closest('.mdot'); if(!dot) return;
+  const tl = getBranchTimeline(S.activeBranchId), item = tl[Number(dot.dataset.miniIdx)]; if(!item) return;
+  const r = dot.getBoundingClientRect(), pop = $('minimapPop');
+  pop.innerHTML = `<div class="mp-q">${item.starred?`★ ${esc(item.starTitle||'标星')} · `:''}${esc(item.user)}</div>
+    <div class="mp-a">${esc(item.ai.replace(/\*\*/g,''))}</div>
+    <div class="mp-foot"><span>第 ${item.turnNo} / ${tl.length} 轮${item.inherited?' · 继承':''}</span><span>${esc(item.time)}</span></div>`;
+  pop.classList.add('show');
+  pop.style.left = Math.max(12, r.left - 284) + 'px';
+  pop.style.top = Math.min(window.innerHeight - 130, Math.max(54, r.top - 26)) + 'px';
+});
+$('turnMinimap').addEventListener('mouseleave', () => $('minimapPop').classList.remove('show'));
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if(t.closest('#railFiles')){ S.sideMode = S.sideMode==='files' ? null : 'files'; renderSide(); return; }
+  if(t.closest('#railSearch')){ S.sideMode = S.sideMode==='search' ? null : 'search'; renderSide(); setTimeout(()=>$('globalSearch')?.focus(),20); return; }
+  if(t.closest('#btnReset')){ S=createInitialState(); renderAll(); toast('沙盒已重置'); return; }
+  if(t.closest('#modalClose') || t===$('modalMask')){ $('modalMask').classList.remove('open'); return; }
+  if(t.closest('#btnSettings')){
+    showModal('项目设置 · 文件隔离与 AI 工具权限', `
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">全系统仅保留「对话分支（1:1 映射 DSH Session，含标星）」与「文档」两类一等概念。</div>
+      <div class="setting-row"><div><b>L1 本地快照隔离（默认启用）</b><div style="font-size:12px;color:var(--muted)">快照保存在 .tracespace/，不操作用户 Git 仓库、零冲突；外部改盘自动提示</div></div><span class="st-pill st-adopted">已启用</span></div>
+      <div class="setting-row"><div><b>L2 Git Worktree 物理隔离（进阶规划）</b><div style="font-size:12px;color:var(--muted)">代码级并发修改按需对接 DSH dsh-experimental-worktree</div></div><span class="st-pill st-exploring">按需开启</span></div>
+      <div class="setting-row"><div><b>只读跨分支检索（AI 静默自动）</b><div style="font-size:12px;color:var(--muted)">自动检索其他分支、标星轮次与文档 Diff</div></div><input type="checkbox" ${S.aiTools.autoReadCrossBranch?'checked':''} onchange="S.aiTools.autoReadCrossBranch=this.checked"></div>
+      <div class="setting-row"><div><b>自动维护分支摘要与标星短标题</b><div style="font-size:12px;color:var(--muted)">读写文件自动连线到内层画布</div></div><input type="checkbox" ${S.aiTools.autoSummary?'checked':''} onchange="S.aiTools.autoSummary=this.checked"></div>
+      <div class="setting-row"><div><b>AI 主动生成/更新落盘文档</b><div style="font-size:12px;color:var(--muted)">正式产物直接写为工作区文档并自动升版</div></div><input type="checkbox" ${S.aiTools.autoWriteDoc?'checked':''} onchange="S.aiTools.autoWriteDoc=this.checked"></div>
+      <div class="setting-row"><div><b>冲突方向分支提议（一键确认）</b><div style="font-size:12px;color:var(--muted)">AI 仅给建议按钮，由用户决定是否分叉</div></div><input type="checkbox" ${S.aiTools.proposeFork?'checked':''} onchange="S.aiTools.proposeFork=this.checked"></div>`);
+    return;
+  }
+  if(t.closest('#btnSimDiskEdit')){
+    const d = S.docs['f-req'], base = d.versions.at(-1).content;
+    d.diskDirty = true; d.driftIgnored = {};
+    d.diskContent = base + `\n\n## 新增补充（Typora 外部刚保存）\n- 期末考前两周开放通宵自习区，候补窗口延长至 5 分钟。`;
+    openDocTab('f-req', getAllBranchDocs(getActiveBranch())['f-req'] || d.versions.at(-1).ver);
+    renderAll(); toast('已模拟在 Typora 修改 docs/需求说明.md，请查看顶部 L1 同步提示条'); return;
+  }
+  if(t.closest('#btnIngestDisk')){
+    const tab = S.tabs.find(x=>x.id===S.activeTabId), d = S.docs[tab.docId], b = getActiveBranch(), nv = d.versions.length + 1;
+    d.versions.push({ ver:nv, savedAt:'刚刚', author:`从硬盘存为新版（${b.code}）`, summary:'吸纳外部编辑器修改（期末通宵自习区补充约束）', lineage:[{type:'doc',docId:d.id,ver:d.diskVer,label:`${d.title} v${d.diskVer}`},{type:'origin',label:'Typora 外部修改并入版'}], content:d.diskContent });
+    d.diskDirty = false; d.diskVer = nv; d.driftIgnored = {};
+    setBranchDocVersion(b, d.id, nv); tab.viewVer = nv; S.diffMode = null;
+    renderAll(); toast(`已存为 v${nv} 并锁定到分支「${b.code}」，其他分支仍锁定旧版`); return;
+  }
+  if(t.closest('#btnIgnoreDrift')){
+    const tab = S.tabs.find(x=>x.id===S.activeTabId), d = S.docs[tab.docId], b = getActiveBranch();
+    d.driftIgnored[b.id] = true; S.diffMode = null; renderCenter();
+    toast('硬盘文件原封不动保留；当前分支暂按旧快照继续聊'); return;
+  }
+  if(t.closest('#btnDiffDisk')){ S.diffMode = S.diffMode==='disk' ? null : 'disk'; renderCenter(); return; }
+  if(t.closest('#btnCheckoutDisk')){
+    const tab = S.tabs.find(x=>x.id===S.activeTabId), d = S.docs[tab.docId], vo = getDocVer(d.id, tab.viewVer);
+    if(d.diskDirty && d.diskContent){
+      const bakV = d.versions.length + 1;
+      d.versions.push({ ver:bakV, savedAt:'刚刚', author:'覆盖前自动兜底快照', summary:'恢复旧版到硬盘前自动备份的未入版修改', lineage:[{type:'origin',label:'自动兜底备份'}], content:d.diskContent });
+    }
+    d.diskDirty = false; d.diskVer = vo.ver; d.diskContent = vo.content; d.driftIgnored = {}; S.diffMode = null;
+    renderAll(); toast(`已显式将 ${d.title} v${vo.ver} 恢复到硬盘（原有改动已保留在快照库）`); return;
+  }
+
+  const cs = t.closest('[data-cycle-status]');
+  if(cs){ e.stopPropagation(); const br=S.branches[cs.dataset.cycleStatus]; if(br){ br.status = STATUS_META[br.status||'exploring'].next; renderAll(); toast(`分支「${br.code}」状态已切换为：${STATUS_META[br.status].label}`); } return; }
+  if(t.closest('#btnToggleHideArch')){ S.hideArchived = !S.hideArchived; renderCenter(); return; }
+  const rb = t.closest('[data-rename-branch]');
+  if(rb){ e.stopPropagation(); const br=S.branches[rb.dataset.renameBranch]; const nv = prompt('重命名分支标题：', br.title); if(nv && nv.trim()){ br.title=nv.trim(); renderAll(); } return; }
+  const db = t.closest('[data-del-branch]');
+  if(db){ e.stopPropagation(); const id=db.dataset.delBranch, br=S.branches[id]; if(br && confirm(`确认删除分支「${br.title}」？`)){ delete S.branches[id]; S.selectedCompare=S.selectedCompare.filter(x=>x!==id); if(S.activeBranchId===id) S.activeBranchId='main'; renderAll(); toast('已删除分支'); } return; }
+
+  const mj = t.closest('[data-mini-jump]');
+  if(mj){ const el=$('turn-'+mj.dataset.miniJump); if(el){ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),1200); } return; }
+  const ts = t.closest('[data-toggle-star]');
+  if(ts){
+    const turn = getActiveBranch().turns.find(x=>x.id===ts.dataset.toggleStar);
+    if(turn){ turn.starred = !turn.starred; if(turn.starred && !turn.starTitle) turn.starTitle = autoStarTitle(turn.ai); renderAll(); toast(turn.starred ? `★ 已标星「${turn.starTitle}」，同步到内层画布与检索` : '已取消标星'); }
+    return;
+  }
+  const est = t.closest('[data-edit-star-title]');
+  if(est){ e.stopPropagation(); const turn=getActiveBranch().turns.find(x=>x.id===est.dataset.editStarTitle); if(turn){ const nv=prompt('修改标星一句话短结论标题（建议 12 字以内）：', turn.starTitle); if(nv && nv.trim()){ turn.starTitle=nv.trim(); renderAll(); } } return; }
+  const ttd = t.closest('[data-turn-to-doc]');
+  if(ttd){
+    e.stopPropagation();
+    const [tid,tno] = ttd.dataset.turnToDoc.split(':'), b=getActiveBranch(), it=getBranchTimeline(b.id).find(x=>x.turnId===tid), id=nextId('doc');
+    const content = `# ${b.title} · 第${tno}轮整理（${it?.starTitle||'重点'}）\n\n${it?.ai||''}`;
+    S.docs[id] = { id, folder:'docs/', title:`${(it?.starTitle||`重点_${b.code}第${tno}轮`).replace(/[\\/:*?"<>|]/g,'')}.md`, createdByAI:true, diskVer:1, diskDirty:false, diskContent:content, driftIgnored:{}, versions:[{ ver:1, savedAt:'刚刚', author:`从 ${b.code} 第${tno}轮转存`, summary:it?.starTitle||(it?.ai||'').slice(0,40), lineage:[{type:'turn',branchId:b.id,turnId:tid,label:`${b.code} · 第${tno}轮★`}], content }] };
+    b.outputs[id] = 1; openDocTab(id, 1); renderAll(); toast('已落盘为正式文档并加入左侧文件树'); return;
+  }
+
+  const tf = t.closest('[data-toggle-folder]'); if(tf){ S.collapsedFolders[tf.dataset.toggleFolder]=!S.collapsedFolders[tf.dataset.toggleFolder]; renderSide(); return; }
+  const fm = t.closest('[data-fmode]'); if(fm){ S.fileFilter=fm.dataset.fmode; renderSide(); return; }
+  const gf = t.closest('[data-gfilter]'); if(gf){ S.globalFilter=gf.dataset.gfilter; renderSide(); return; }
+  const mdBtn = t.closest('[data-mount-doc]'); if(mdBtn){ e.stopPropagation(); const did=mdBtn.dataset.mountDoc, b=getActiveBranch(); if(!getAllBranchDocs(b)[did]){ b.inputs[did]=S.docs[did].versions.at(-1).ver; renderAll(); toast('已挂载为当前分支参考文档'); } return; }
+  const atd = t.closest('[data-at-doc]'); if(atd){ e.stopPropagation(); const did=atd.dataset.atDoc, v=Number(atd.dataset.atVer), d=S.docs[did]; attachRef({ key:`doc:${did}:v${v}`, type:'doc', docId:did, ver:v, label:`${d.title} v${v}`, preview:getDocVer(did,v).content }); return; }
+  const atb = t.closest('[data-at-branch]'); if(atb){ e.stopPropagation(); const br=S.branches[atb.dataset.atBranch]; attachRef({ key:`branch:${br.id}:sum`, type:'branch', branchId:br.id, label:`${br.code}(整段摘要)`, preview:br.summary }); return; }
+  const att = t.closest('[data-at-turn]'); if(att){ e.stopPropagation(); const [bid,tid,tno]=att.dataset.atTurn.split(':'), br=S.branches[bid], it=getBranchTimeline(bid).find(x=>x.turnId===tid); attachRef({ key:`turn:${bid}:${tid}`, type:'turn', branchId:bid, turnId:tid, label:`${br.code}·第${tno}轮${it?.starred?'★ '+(it.starTitle||''):''}`, preview:`【${br.title} 第${tno}轮】\n问：${it?.user}\n答：${it?.ai}` }); return; }
+  const od = t.closest('[data-open-doc]'); if(od){ e.stopPropagation(); openDocTab(od.dataset.openDoc, od.dataset.docVer?Number(od.dataset.docVer):undefined, od.dataset.openDiff||null); return; }
+  const ei = t.closest('[data-enter-inner]'); if(ei){ e.stopPropagation(); enterInnerCanvas(ei.dataset.enterInner); return; }
+  const cv = t.closest('[data-cview]'); if(cv){ S.canvasView=cv.dataset.cview; renderCenter(); return; }
+  const ct = t.closest('[data-close-tab]'); if(ct){ e.stopPropagation(); const id=ct.dataset.closeTab; S.tabs=S.tabs.filter(x=>x.id!==id); if(S.activeTabId===id) S.activeTabId=S.tabs.at(-1).id; renderCenter(); renderSide(); return; }
+  const tb = t.closest('[data-tab]'); if(tb){ S.activeTabId=tb.dataset.tab; renderCenter(); renderSide(); return; }
+  const cmp = t.closest('[data-cmp]'); if(cmp){ e.stopPropagation(); const id=cmp.dataset.cmp; if(cmp.checked){ if(S.selectedCompare.length>=2) S.selectedCompare.shift(); S.selectedCompare.push(id); } else S.selectedCompare=S.selectedCompare.filter(x=>x!==id); renderCenter(); return; }
+  if(t.closest('#btnCompareSel')){ openCompareTab(); return; }
+  if(t.closest('#zoomIn')){ S.zoom=Math.min(1.35,+(S.zoom+0.1).toFixed(2)); renderCenter(); return; }
+  if(t.closest('#zoomOut')){ S.zoom=Math.max(0.6,+(S.zoom-0.1).toFixed(2)); renderCenter(); return; }
+  if(t.closest('#zoomReset')){ S.zoom=0.92; S.pan={x:18,y:16}; renderCenter(); return; }
+  if(t.closest('#btnNewDoc')){
+    const b=getActiveBranch(), id=nextId('doc'), content='# 新项目文档\n\n已落盘至左侧 docs/ 文件树，人机均可编辑升版。';
+    S.docs[id]={ id, folder:'docs/', title:`新建文档_${b.code}.md`, createdByAI:false, diskVer:1, diskDirty:false, diskContent:content, driftIgnored:{}, versions:[{ ver:1, savedAt:'刚刚', author:'用户手动新建', summary:'手动新建的项目文档', lineage:[{type:'origin',label:`在 ${b.code} 手动新建`}], content }] };
+    b.outputs[id]=1; openDocTab(id,1); S.editingDocId=id; renderAll(); return;
+  }
+  if(t.closest('#btnEditDoc')){ S.editingDocId=S.tabs.find(x=>x.id===S.activeTabId).docId; S.diffMode=null; renderCenter(); return; }
+  if(t.closest('#btnCancelDocEdit')){ S.editingDocId=null; renderCenter(); return; }
+  if(t.closest('#btnSaveDocVer')){
+    const tab=S.tabs.find(x=>x.id===S.activeTabId), d=S.docs[tab.docId], b=getActiveBranch(), nv=d.versions.length+1, val=$('docEditor').value;
+    d.versions.push({ ver:nv, savedAt:'刚刚', author:`用户在 ${b.code} 编辑`, summary:'用户手动编辑保存的新版本', lineage:[{type:'doc',docId:d.id,ver:tab.viewVer,label:`${d.title} v${tab.viewVer}`},{type:'origin',label:`在 ${b.code} 手动编辑`}], content:val });
+    d.diskVer=nv; d.diskDirty=false; d.diskContent=val; d.driftIgnored={};
+    setBranchDocVersion(b, d.id, nv); tab.viewVer=nv; S.editingDocId=null; renderAll(); toast(`已保存快照 v${nv} 并同步写盘（其他分支仍锁旧版）`); return;
+  }
+  if(t.closest('#btnToggleDiff')){ S.diffMode = S.diffMode==='prev' ? null : 'prev'; renderCenter(); return; }
+  if(t.closest('#btnAdoptVer')){ const tab=S.tabs.find(x=>x.id===S.activeTabId), b=getActiveBranch(); setBranchDocVersion(b, tab.docId, tab.viewVer); renderAll(); toast(`已让分支「${b.code}」锁定 v${tab.viewVer}`); return; }
+  const jt = t.closest('[data-jump-turn]');
+  if(jt){ const [bid,tid]=jt.dataset.jumpTurn.split(':'); S.activeBranchId=bid; renderAll(); setTimeout(()=>{ const el=$('turn-'+tid); if(el){ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),1400); } },30); return; }
+  const sb = t.closest('[data-switch-branch]'); if(sb){ S.activeBranchId=sb.dataset.switchBranch; renderAll(); return; }
+  if(t.closest('#btnNewMain')){ const id=nextId('br'), i=Object.keys(S.branches).length; S.branches[id]={ id, code:'新'+i, status:'exploring', title:'新主线探索', summary:'空白主线，可直接发问。', parentId:null, forkTurnIndex:0, pos:{x:700,y:36}, inputs:{}, iterated:{}, outputs:{}, refs:[], turns:[] }; S.activeBranchId=id; S.canvasView='outer'; renderAll(); return; }
+  const sc = t.closest('#btnSynthCompare');
+  if(sc){ const bx=S.branches[sc.dataset.x], by=S.branches[sc.dataset.y]; attachRef({key:`branch:${bx.id}:sum`,type:'branch',branchId:bx.id,label:`${bx.code}(整段摘要)`,preview:bx.summary}); attachRef({key:`branch:${by.id}:sum`,type:'branch',branchId:by.id,label:`${by.code}(整段摘要)`,preview:by.summary}); $('chatInput').value='请综合两条分支生成最终落地方案文档。'; $('chatInput').focus(); return; }
+  const et = t.closest('[data-edit-turn]'); if(et){ S.editingTurnKey=et.dataset.editTurn; renderChat(); return; }
+  if(t.closest('#btnCancelEditTurn')){ S.editingTurnKey=null; renderChat(); return; }
+  const sef = t.closest('[data-submit-edit-fork]'); if(sef){ const txt=$('editPromptArea').value.trim(); if(txt) forkFromTurn(Number(sef.dataset.submitEditFork), txt); return; }
+  const ft = t.closest('[data-fork-turn]'); if(ft){ forkFromTurn(Number(ft.dataset.forkTurn)); return; }
+  const sn = t.closest('[data-toggle-snap]'); if(sn){ S.openSnapTurnId=S.openSnapTurnId===sn.dataset.toggleSnap?null:sn.dataset.toggleSnap; renderChat(); return; }
+  if(t.closest('#btnOpenAt')){ if($('atPopover').classList.contains('open')) $('atPopover').classList.remove('open'); else renderAtPopover('branches'); return; }
+  if(t.closest('#btnCloseAt')){ $('atPopover').classList.remove('open'); return; }
+  const atTab = t.closest('[data-at-tab]'); if(atTab){ renderAtPopover(atTab.dataset.atTab); return; }
+  const pickAt = t.closest('[data-pick-at]'); if(pickAt){ attachRef(JSON.parse(pickAt.dataset.pickAt)); return; }
+  const rr = t.closest('[data-remove-ref]'); if(rr){ S.attachedRefs.splice(Number(rr.dataset.removeRef),1); renderAttachedChips(); return; }
+  const pr = t.closest('[data-preview-ref]'); if(pr){ const r=S.attachedRefs[Number(pr.dataset.previewRef)]; showModal('发送前预览 · @'+r.label, `<div class="content-box">${esc(r.preview)}</div>`); return; }
+  const pc = t.closest('[data-preview-cite]'); if(pc){ const c=JSON.parse(pc.dataset.previewCite); if(c.docId) openDocTab(c.docId,c.ver); else showModal('@'+c.label,`<div class="content-box">${esc(c.preview||c.label)}</div>`); return; }
+  if(t.closest('#btnSend')){ sendChatMessage(); return; }
+});
+
+document.addEventListener('change', e => {
+  if(e.target.id==='selDocVer'){ const tab=S.tabs.find(x=>x.id===S.activeTabId); if(tab){ tab.viewVer=Number(e.target.value); S.diffMode=null; renderCenter(); } }
+});
+document.addEventListener('input', e => {
+  if(e.target.id==='fileSearch'){ S.fileQuery=e.target.value; renderSide(); const el=$('fileSearch'); if(el){ el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+  if(e.target.id==='globalSearch'){ S.globalQuery=e.target.value; renderSide(); const el=$('globalSearch'); if(el){ el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+});
+$('chatInput').addEventListener('input', e => { if(e.target.value.endsWith('@')) renderAtPopover('branches'); });
+$('chatInput').addEventListener('keydown', e => {
+  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); sendChatMessage(); }
+  if(e.key==='Escape'){ $('atPopover').classList.remove('open'); if(S.activeTabId==='canvas' && S.canvasView==='inner'){ S.canvasView='outer'; renderCenter(); } }
+});
+
+renderAll();
+</script>
+</body>
+</html>
