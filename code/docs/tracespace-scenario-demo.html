@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceSpace · 具体场景互动演练（校园自习室预约系统）</title>
+<style>
+:root{
+  --bg:#FFFFFF;
+  --surface:#F7FAF8;
+  --tint:#F1F6F3;
+  --tint-strong:#E4F1EC;
+  --primary:#168779;
+  --primary-hover:#116E63;
+  --slate:#4D756B;
+  --ink:#263432;
+  --muted:#64736E;
+  --border:#DCE6E2;
+  --border-strong:#C4D5CE;
+  --amber:#B45309;
+  --amber-bg:#FEF3C7;
+  --gold:#D97706;
+  --blue:#2563EB;
+  --blue-bg:#EFF6FF;
+  --green:#047857;
+  --green-bg:#ECFDF5;
+  --shadow-sm:0 1px 3px rgba(22,56,49,.06);
+  --shadow-md:0 12px 32px rgba(13,38,33,.24);
+  --font:Arial,"Microsoft YaHei","PingFang SC",sans-serif;
+  --mono:Consolas,"SFMono-Regular",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;font:13.5px/1.55 var(--font);color:var(--ink);background:var(--bg)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.ico{width:15px;height:15px;display:inline-block;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{display:flex;flex-direction:column;height:100vh}
+
+/* Top Bar */
+.topbar{height:48px;padding:0 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg);flex:none;gap:12px;z-index:20}
+.topbar-l,.topbar-m,.topbar-r{display:flex;align-items:center;gap:8px;min-width:0}
+.brand{display:flex;align-items:center;gap:7px;font-weight:700;font-size:15px;color:#173B35}
+.brand-mark{width:24px;height:24px;border-radius:6px;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.sep{width:1px;height:18px;background:var(--border)}
+.ws-pill{padding:3px 9px;border-radius:7px;background:var(--tint);border:1px solid var(--border);font-size:12px;color:var(--slate);font-weight:600;white-space:nowrap}
+.step-strip{display:flex;align-items:center;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:3px 5px}
+.sdot{height:24px;min-width:24px;padding:0 7px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.sdot:hover{background:var(--tint-strong);color:var(--primary)}
+.sdot.done{background:#E3F3EE;color:var(--primary)}
+.sdot.now{background:var(--primary);color:#fff}
+.btn-ghost{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--slate);font-size:12px}
+.btn-ghost:hover{background:var(--tint);border-color:var(--border)}
+.btn-outline{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg);color:var(--ink);font-size:12px;font-weight:500;text-decoration:none}
+.btn-outline:hover{background:var(--tint);border-color:var(--primary);color:var(--primary)}
+.btn-primary{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:7px;border:1px solid var(--primary);background:var(--primary);color:#fff;font-size:12px;font-weight:600}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-sm{padding:3px 8px;font-size:11.5px;border-radius:6px}
+
+/* IDE 3-Column Layout */
+.workspace{flex:1;min-height:0;display:flex;overflow:hidden;position:relative}
+.activity-rail{width:40px;border-right:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:6px;flex:none}
+.rail-btn{width:30px;height:30px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--muted);display:grid;place-items:center;position:relative}
+.rail-btn.active{background:var(--tint-strong);color:var(--primary);border-color:#C0E1D8}
+.rail-btn.active::before{content:"";position:absolute;left:-5px;top:5px;bottom:5px;width:3px;border-radius:3px;background:var(--primary)}
+.col-files{width:220px;border-right:1px solid var(--border);display:flex;flex-direction:column;background:var(--surface);flex:none;transition:width .16s}
+.col-files.collapsed{width:0;border-right:0;overflow:hidden}
+.col-center{flex:1;min-width:380px;display:flex;flex-direction:column;background:var(--bg);border-right:1px solid var(--border);overflow:hidden}
+.col-chat{width:448px;min-width:350px;display:flex;flex-direction:column;background:var(--bg);flex:none;overflow:hidden;position:relative}
+
+/* Files */
+.pane-head{height:36px;padding:0 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--bg);flex:none}
+.pane-title{font-weight:700;font-size:12px}
+.file-list{flex:1;overflow:auto;padding:6px}
+.folder-label{padding:5px 7px 2px;font-size:11.5px;font-weight:700;color:var(--slate)}
+.file-row{display:flex;align-items:center;gap:5px;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-left:8px}
+.file-row:hover{background:var(--tint)}
+.file-row.active{background:var(--tint-strong);color:#125950;font-weight:600}
+.file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-tag{font-size:10px;padding:0 4px;border-radius:4px;background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;flex:none}
+.dirty-tag{font-size:10px;padding:0 4px;border-radius:4px;background:var(--amber-bg);color:var(--amber);border:1px solid #F59E0B;font-weight:700;flex:none}
+.ver-badge{font-size:10.5px;padding:0 5px;border-radius:5px;font-family:var(--mono);font-weight:600;background:var(--tint-strong);color:var(--primary);border:1px solid #C2E2DA;flex:none}
+.ver-badge.v2{background:var(--amber-bg);color:var(--amber);border-color:#FCD34D}
+
+/* Tabs & Canvas */
+.tabbar{height:36px;display:flex;align-items:flex-end;gap:2px;padding:0 8px;border-bottom:1px solid var(--border);background:var(--surface);overflow-x:auto;flex:none}
+.tab{height:30px;padding:0 10px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:transparent;color:var(--muted);display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;flex:none}
+.tab:hover{background:#EAF2EE;color:var(--ink)}
+.tab.active{background:var(--bg);border-color:var(--border);color:var(--ink);font-weight:600;position:relative;top:1px;height:31px}
+.tab-close{width:15px;height:15px;border-radius:4px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0}
+.tab-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.subbar{padding:7px 13px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);flex:none}
+.seg{display:inline-flex;background:var(--tint);border:1px solid var(--border);border-radius:7px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;padding:3px 9px;border-radius:5px;font-size:12px;color:var(--muted);font-weight:500}
+.seg button.active{background:var(--bg);color:var(--primary);font-weight:600;box-shadow:var(--shadow-sm)}
+.crumb-link{border:1px solid var(--border-strong);background:var(--tint);color:var(--primary);font-weight:600;padding:3px 8px;border-radius:6px;font-size:12px}
+.st-pill{font-size:10px;padding:1px 6px;border-radius:99px;font-weight:700;flex:none;border:1px solid transparent}
+.st-exploring{background:var(--blue-bg);color:var(--blue);border-color:#BFDBFE}
+.st-adopted{background:var(--green-bg);color:var(--green);border-color:#A7F3D0}
+.st-archived{background:#F3F4F6;color:#6B7280;border-color:#D1D5DB}
+
+.canvas-wrap{flex:1;min-height:0;position:relative;overflow:auto;background-color:#F8FBF9;background-image:radial-gradient(#CFDFD8 1px,transparent 1px);background-size:18px 18px}
+.canvas-inner{position:relative;width:710px;height:620px;margin:0 auto}
+.canvas-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.edge-fork{fill:none;stroke:#6E9489;stroke-width:2}
+.edge-ref{fill:none;stroke:#168779;stroke-width:2;stroke-dasharray:5 4}
+.edge-label-bg{fill:#FFFFFF;stroke:#D3E2DC;stroke-width:1}
+.edge-label-txt{font-size:11px;fill:#43665C;font-weight:600}
+.bnode{position:absolute;width:258px;background:var(--bg);border:1.5px solid #C8DAD3;border-radius:12px;padding:10px 12px;box-shadow:var(--shadow-sm);cursor:pointer}
+.bnode.active{border-color:var(--primary);box-shadow:0 0 0 3px rgba(22,135,121,.15)}
+.bnode.archived{opacity:.68;border-style:dashed}
+.bnode-top{display:flex;align-items:center;gap:5px;margin-bottom:5px}
+.btag{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--tint-strong);color:var(--primary);flex:none}
+.btag.a{background:var(--blue-bg);color:var(--blue)}
+.btag.b{background:var(--tint-strong);color:var(--primary)}
+.btag.c{background:var(--amber-bg);color:var(--amber)}
+.bnode-title{font-weight:700;font-size:12.5px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bnode-sum{font-size:12px;color:var(--muted);line-height:1.45;margin-bottom:7px}
+.bnode-pills{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.mpill{font-size:11px;padding:1px 6px;border-radius:5px;background:var(--tint);border:1px solid var(--border);color:var(--slate)}
+.mpill.v2{background:#FFF8EB;border-color:#F6D592;color:#9A4C10}
+.mpill.star{background:#FFFBEB;border-color:#FCD34D;color:#92400E}
+.bnode-foot{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--muted);padding-top:5px;border-top:1px solid #EEF4F1}
+.enter-btn{border:1px solid #A8D7CA;background:#EFFAF6;color:var(--primary);border-radius:5px;padding:1px 7px;font-size:11px;font-weight:600}
+.enter-btn:hover{background:var(--primary);color:#fff}
+
+/* Inner Canvas: 3-Column Doc Flow + Starred with Short Title */
+.inner-canvas,.detail-wrap,.cmp-wrap{flex:1;overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
+.inner-canvas{background-color:#F8FBF9;background-image:radial-gradient(#D5E3DD 1px,transparent 1px);background-size:18px 18px}
+.summary-strip{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:9px 13px;box-shadow:var(--shadow-sm)}
+.doc-flow{background:rgba(255,255,255,.84);border:1px solid var(--border);border-radius:12px;padding:13px 15px}
+.flow-grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:start}
+.flow-col{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:9px}
+.flow-col.iter{background:#FFFDF7;border-color:#F3DC9B}
+.flow-col.out{background:#F5FBF8;border-color:#BFE3D8}
+.flow-col-title{font-size:12px;font-weight:700;color:var(--slate);margin-bottom:8px}
+.flow-stack{display:flex;flex-direction:column;gap:8px}
+.dcard{background:var(--bg);border:1.5px solid var(--border);border-radius:9px;padding:9px 10px;cursor:pointer;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow-sm)}
+.dcard:hover{border-color:var(--primary)}
+.dcard.iter{border-color:#F5D48E;background:#FFFEFA}
+.dcard.out{border-color:#9DD4C7;background:#FAFEFC}
+.dcard-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.dcard-title{font-weight:700;font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcard-sub{font-size:11.5px;color:var(--muted);line-height:1.42}
+.starred-box{background:var(--bg);border:1px solid #F3DC9B;border-radius:12px;padding:12px 14px;box-shadow:var(--shadow-sm)}
+.star-item{background:#FFFDF5;border:1px solid #F5E2AC;border-radius:9px;padding:9px 11px;cursor:pointer;margin-top:8px}
+.star-item:hover{border-color:var(--gold)}
+
+/* Detail, L1 Sync Banner & 3-Section Compare */
+.sync-banner{border-radius:10px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;background:#FFFBEB;border:1.5px solid #F59E0B;color:#78350F}
+.lineage-box{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.lineage-title{font-size:12px;font-weight:700;color:var(--slate);margin-bottom:8px;display:flex;justify-content:space-between}
+.lineage-chain{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lin-node{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg);font-size:12px}
+.lin-node.turn{border-color:#9DD4C7;background:#EFFAF6;color:#116E63;cursor:pointer;font-weight:600}
+.lin-node.cur{border-color:var(--primary);background:var(--primary);color:#fff;font-weight:600}
+.lin-arrow{color:var(--muted);font-weight:700}
+.usage-row{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.usage-chip{padding:2px 7px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:11.5px;cursor:pointer}
+.content-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.68;white-space:pre-wrap}
+.diff-box{border:1px solid var(--border);border-radius:10px;overflow:hidden;font-family:var(--mono);font-size:12px;line-height:1.6}
+.diff-head{padding:7px 12px;background:var(--tint);border-bottom:1px solid var(--border);font-family:var(--font);font-size:12px;font-weight:600;color:var(--slate)}
+.diff-line{padding:2px 12px;white-space:pre-wrap}
+.diff-del{background:#FEF2F2;color:#991B1B}
+.diff-add{background:#ECFDF5;color:#065F46}
+.diff-eq{color:var(--muted)}
+.cmp-sec{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:var(--bg)}
+.cmp-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.cmp-table th,.cmp-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.cmp-table th{background:var(--tint);color:var(--slate);font-weight:700}
+.cmp-diff{background:#FFFBEB}
+.cmp-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cmp-box{border:1px solid var(--border);border-radius:9px;padding:10px;background:var(--surface)}
+
+/* Chat + Turn Minimap */
+.chat-head{padding:8px 13px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.chat-body-wrap{flex:1;min-height:0;display:flex;position:relative;overflow:hidden}
+.chat-feed{flex:1;overflow:auto;padding:14px 28px 18px 14px;display:flex;flex-direction:column;gap:14px}
+.minimap{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:7px;padding:7px 4px;border-radius:99px;background:rgba(255,255,255,.90);border:1px solid var(--border);box-shadow:var(--shadow-sm);z-index:15}
+.mdot{width:8px;height:8px;border-radius:50%;background:#BDCBC6;border:0;padding:0;transition:transform .15s,background .15s}
+.mdot:hover{transform:scale(1.4);background:var(--primary)}
+.mdot.cur{background:var(--ink);transform:scale(1.25)}
+.mdot.starred{width:13px;height:13px;background:transparent;color:#D97706;font-size:12px;line-height:13px;display:grid;place-items:center}
+.minimap-pop{position:fixed;width:265px;background:var(--bg);border:1px solid var(--border-strong);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow-md);z-index:65;pointer-events:none;display:none}
+.minimap-pop.show{display:block}
+.mp-q{font-weight:700;font-size:12.5px;margin-bottom:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mp-a{font-size:11.5px;color:var(--muted);line-height:1.45;margin-bottom:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mp-foot{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+
+.fork-divider{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--primary);font-weight:600}
+.fork-divider::before,.fork-divider::after{content:"";flex:1;height:1px;background:#CBE3DC}
+.turn-box{display:flex;flex-direction:column;gap:8px;border-radius:10px;transition:background .3s}
+.turn-box.flash{background:#DCF5EB;padding:6px;margin:-6px}
+.turn-box.inherited{opacity:.80}
+.user-row{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.user-bubble{max-width:92%;background:var(--tint);border:1px solid var(--border);border-radius:13px 13px 4px 13px;padding:9px 12px;font-size:13px;line-height:1.58}
+.turn-meta{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted)}
+.cite-row{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.cite-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;background:var(--bg);border:1px solid #BBDCD2;color:#116E63;font-size:11.5px;font-weight:600}
+.ai-row{display:flex;gap:9px;align-items:flex-start}
+.ai-ava{width:24px;height:24px;border-radius:7px;background:var(--tint-strong);color:var(--primary);display:grid;place-items:center;flex:none;font-weight:800;font-size:12px;margin-top:2px}
+.ai-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.ai-text{font-size:13px;line-height:1.68}
+.ai-text code{font-family:var(--mono);font-size:12px;background:var(--tint);padding:1px 5px;border-radius:4px;color:#125950}
+.ai-tool-card{border:1px solid #C6E2DA;background:#F3FAF7;border-radius:9px;padding:7px 10px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ai-tool-card.propose{border-color:#F5D48E;background:#FFFBF0;color:#78350F}
+.ai-tool-card.read{border-color:var(--border);background:var(--surface);color:var(--muted);padding:5px 9px}
+.ai-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding-top:2px}
+.act-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:11.5px}
+.act-chip:hover{background:var(--tint);border-color:var(--border);color:var(--primary)}
+.act-chip.starred{background:#FFFBEB;border-color:#FCD34D;color:#B45309;font-weight:600}
+.composer{border-top:1px solid var(--border);padding:9px 12px 11px;background:var(--bg);flex:none}
+.attached-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+.achip{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;background:var(--tint-strong);border:1px solid #B7DDD3;color:#115F55;font-size:11.5px;font-weight:600;cursor:pointer}
+.input-shell{border:1.5px solid var(--border-strong);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:6px}
+.input-shell textarea{border:0;outline:none;resize:none;width:100%;min-height:42px;font-size:12.5px;line-height:1.5}
+.input-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+/* Spotlight & Callout */
+.tour-layer{position:fixed;inset:0;pointer-events:none;z-index:50;transition:opacity .2s}
+.tour-layer.hidden{opacity:0;visibility:hidden}
+.scrim{position:fixed;background:rgba(16,42,36,.38);pointer-events:none;transition:all .22s ease}
+.spot-box{position:fixed;border:2.5px solid #10B981;border-radius:12px;box-shadow:0 0 0 4px rgba(16,185,129,.25),0 0 24px rgba(16,185,129,.35);pointer-events:none;transition:all .22s ease;animation:ringPulse 1.7s infinite}
+@keyframes ringPulse{0%,100%{box-shadow:0 0 0 4px rgba(16,185,129,.28),0 0 20px rgba(16,185,129,.32)}50%{box-shadow:0 0 0 8px rgba(16,185,129,.12),0 0 28px rgba(16,185,129,.45)}}
+.spot-tag{position:absolute;top:-26px;left:0;background:#F59E0B;color:#1C1917;font-size:11.5px;font-weight:800;padding:2px 9px;border-radius:99px;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.22)}
+.callout{position:fixed;width:360px;max-width:calc(100vw - 24px);background:#13352E;color:#F0FAF7;border:1.5px solid #2CA58D;border-radius:14px;padding:14px 16px;box-shadow:var(--shadow-md);pointer-events:auto;transition:all .22s ease;z-index:55}
+.callout-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
+.callout-step{background:#10B981;color:#062921;font-weight:800;font-size:11.5px;padding:2px 8px;border-radius:99px}
+.callout-hide{border:0;background:rgba(255,255,255,.12);color:#D5EFE7;font-size:11.5px;padding:2px 8px;border-radius:6px}
+.callout h3{margin:0 0 6px;font-size:15px;line-height:1.4;color:#FFFFFF}
+.callout p{margin:0 0 10px;font-size:12.5px;line-height:1.58;color:#CFE7E0}
+.callout-try{background:rgba(245,158,11,.18);border:1px solid rgba(251,191,36,.55);color:#FDE68A;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;margin-bottom:12px;line-height:1.5}
+.callout-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cbtn-ghost{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);color:#FFFFFF;padding:5px 10px;border-radius:7px;font-size:12px;font-weight:600}
+.cbtn-ghost:disabled{opacity:.38;cursor:default}
+.cbtn-next{background:#10B981;border:1px solid #34D399;color:#052920;padding:5px 13px;border-radius:7px;font-size:12.5px;font-weight:800}
+
+.modal-mask{position:fixed;inset:0;background:rgba(16,38,33,.36);display:none;align-items:center;justify-content:center;z-index:70;padding:16px}
+.modal-mask.open{display:flex}
+.modal{width:100%;max-width:500px;background:var(--bg);border-radius:13px;border:1px solid var(--border);box-shadow:var(--shadow-md);overflow:hidden}
+.modal-head{padding:11px 15px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-weight:700}
+.modal-body{padding:14px 15px;max-height:65vh;overflow:auto}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#193A34;color:#fff;padding:7px 14px;border-radius:9px;font-size:12.5px;z-index:80;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-l">
+      <div class="brand"><span class="brand-mark">T</span>TraceSpace</div>
+      <span class="sep"></span>
+      <span class="ws-pill">场景演练 · 校园自习室预约系统</span>
+    </div>
+    <div class="topbar-m">
+      <div class="step-strip" id="stepStrip"></div>
+      <button class="btn-outline btn-sm" id="btnToggleTour">隐藏聚焦提示</button>
+    </div>
+    <div class="topbar-r">
+      <a class="btn-outline" href="tracespace-app-demo.html">打开：自由操作沙盒 →</a>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="activity-rail">
+      <button class="rail-btn active" id="railFiles" title="打开/收起项目文件树">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </button>
+    </nav>
+    <aside class="col-files" id="colFiles">
+      <div class="pane-head"><span class="pane-title">资源管理器 · 项目文件</span><span style="font-size:11px;color:var(--muted)" id="fileCount"></span></div>
+      <div class="file-list" id="fileList"></div>
+    </aside>
+    <section class="col-center">
+      <div class="tabbar" id="tabBar"></div>
+      <div class="tab-body" id="tabBody"></div>
+    </section>
+    <section class="col-chat">
+      <div class="chat-head" id="chatHead"></div>
+      <div class="chat-body-wrap">
+        <div class="chat-feed" id="chatFeed"></div>
+        <div class="minimap" id="turnMinimap"></div>
+      </div>
+      <div class="composer" id="composer"></div>
+    </section>
+  </main>
+</div>
+
+<div class="minimap-pop" id="minimapPop"></div>
+<div class="tour-layer" id="tourLayer">
+  <div class="scrim" id="scrimT"></div><div class="scrim" id="scrimB"></div>
+  <div class="scrim" id="scrimL"></div><div class="scrim" id="scrimR"></div>
+  <div class="spot-box" id="spotBox"><span class="spot-tag" id="spotTag">👇 重点关注这里</span></div>
+  <div class="callout" id="callout"></div>
+</div>
+<div class="modal-mask" id="modalMask">
+  <div class="modal"><div class="modal-head"><span id="modalTitle">预览</span><button class="btn-ghost btn-sm" id="modalClose">关闭</button></div><div class="modal-body" id="modalBody"></div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+function toast(msg){ const el=$('toast'); el.textContent=msg; el.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('show'),2300); }
+
+const STATUS_META = {
+  exploring: { label:'探索中', cls:'st-exploring' },
+  adopted:   { label:'已采纳', cls:'st-adopted' },
+  archived:  { label:'已归档', cls:'st-archived' }
+};
+
+const DOCS = {
+  'f-req': {
+    id: 'f-req', folder: 'docs/', title: '需求说明.md', createdByAI: false,
+    versions: [
+      {
+        ver: 1, savedAt: '19:20', author: '原有项目文档',
+        summary: '32%爽约率、08:00高峰冲突；签到方式暂不设硬件限制',
+        lineage: [{ type: 'origin', label: '工作区初始文档' }],
+        content: `# 校园自习室预约系统 · 需求说明 (v1)\n\n## 核心痛点\n1. 预约后未到场（爽约占座）比例高达 32%。\n2. 同学中途离开，空位无法及时流转给候补同学。\n\n## 硬件与签到条件（初版）\n- 暂不限制签到方式，可评估扫码、蓝牙信标或信用分机制。`
+      },
+      {
+        ver: 2, savedAt: '20:15', author: '用户在 分支B 存为 v2',
+        summary: '新增硬约束：禁用蓝牙信标，仅支持桌面二维码 + 校园网 Wi-Fi 校验',
+        lineage: [{ type:'doc', docId:'f-req', ver:1, label:'需求说明.md v1' }, { type:'turn', branchId:'b', turnId:'b-t4', label:'分支B · 第4轮补充约束' }],
+        content: `# 校园自习室预约系统 · 需求说明 (v2)\n\n## 核心痛点\n1. 预约后未到场（爽约占座）比例高达 32%。\n2. 同学中途离开，空位无法及时流转给候补同学。\n\n## 硬件与签到条件（已与图书馆确认）\n- 【新增硬约束】图书馆禁止布设蓝牙信标与任何硬件改造。\n- 仅支持桌面现有二维码扫码 + 校园网 Wi-Fi 子网校验。`
+      }
+    ]
+  },
+  'f-planB': {
+    id: 'f-planB', folder: 'docs/', title: '方案B_候补架构设计.md', createdByAI: true,
+    versions: [
+      {
+        ver: 1, savedAt: '20:02', author: 'AI 生成文档（分支B）',
+        summary: '初版落盘文档：蓝牙信标签到 + 候补广播通知',
+        lineage: [{ type:'doc', docId:'f-req', ver:1, label:'需求说明.md v1' }, { type:'turn', branchId:'b', turnId:'b-t3', label:'分支B · 第3轮生成' }],
+        content: `# 方案 B：动态候补队列设计 (v1)\n- 蓝牙信标自动签到 + 空位广播通知全楼层候补者。`
+      },
+      {
+        ver: 2, savedAt: '20:20', author: 'AI 更新文档（分支B）',
+        summary: '响应需求 v2：改二维码+校园网校验，状态机新增 HOLD 锁态',
+        lineage: [{ type:'doc', docId:'f-planB', ver:1, label:'方案B_候补架构设计.md v1' }, { type:'doc', docId:'f-req', ver:2, label:'需求说明.md v2' }, { type:'turn', branchId:'b', turnId:'b-t4', label:'分支B · 第4轮更新' }],
+        content: `# 方案 B：动态候补与扫码签到架构 (v2)\n- 取消蓝牙信标，改为「桌面动态二维码 + 校园网子网 Token」双因子签到；\n- 状态机新增 HOLD_FOR_WAITLIST 候补锁定态。`
+      }
+    ]
+  },
+  'f-load': {
+    id: 'f-load', folder: 'data/', title: '压测数据.csv', createdByAI: false,
+    versions: [{ ver:1, savedAt:'19:22', author:'工作区数据', summary:'08:15 超时释放 112 座瞬间 QPS 860、冲突率 51.2%', lineage:[{type:'origin',label:'工作区压测采样'}], content:`时间段,并发请求(QPS),空座释放数,抢座冲突率\n08:00:00(放号),2410,600,38.6%\n08:15:00(超时释放),860,112,51.2%` }]
+  },
+  'f-final': {
+    id: 'f-final', folder: 'docs/', title: '自习室预约最终方案.md', createdByAI: true,
+    versions: [{
+      ver: 1, savedAt: '20:45', author: 'AI 生成文档（分支B 综合）',
+      summary: '融合需求 v2 + 分支A 信用规则 + 分支C 防惊群结论',
+      lineage: [
+        { type:'doc', docId:'f-req', ver:2, label:'需求说明.md v2' },
+        { type:'turn', branchId:'a', turnId:'a-t3', label:'分支A·第3轮★ 提前30分免扣' },
+        { type:'turn', branchId:'c', turnId:'c-t5', label:'分支C·第5轮★ 禁止广播改预锁' },
+        { type:'turn', branchId:'b', turnId:'b-t5', label:'分支B · 第5轮综合' }
+      ],
+      content: `# 校园自习室预约系统 · 最终落地方案 (v1)\n\n1. 零硬件签到（需求 v2）：二维码 + 校园网 Wi-Fi 子网校验；\n2. 行为兜底（引用 分支A 第3轮★）：提前 30 分钟免扣、30 天违约 2 次冻结 3 天；\n3. 防惊群（引用 分支C 第5轮★）：队首 1:1 预锁 3 分钟 + Redis Lua 原子分配。`
+    }]
+  }
+};
+
+const STEPS = [
+  {
+    short: '开聊与底部栏',
+    tag: '① 看这里：每条回答底部挂接分支与标星入口',
+    title: '零门槛开聊，AI 回复自带 ⑂ 分支与 ☆ 标星按钮',
+    desc: '最左是 IDE 式可折叠文件树；中间画布自动生成主线节点（与 DSH Session 1:1 映射）；右侧每条 AI 回复底部直接挂接「⑂ 从这里分支」「☆ 标星」「@ 引用此轮」。',
+    tryTip: '👉 可先点高亮区的「☆ 标星」或最左 📁 体验，再点「下一步」',
+    targetSelector: '#spotAiActs',
+    build(){
+      return {
+        activeBranchId: 'main', canvasView: 'outer', activeTabId: 'canvas', filesOpen: true, diskDirtyReq: false,
+        tabs: [{ id: 'canvas', type: 'canvas', title: '探索画布', pinned: true }],
+        branches: {
+          main: {
+            id: 'main', code: '主线', title: '摸清占座与并发瓶颈', status: 'exploring',
+            summary: 'AI 自动读取需求 v1 与压测数据，定位 32% 爽约与 51% 释放冲突。',
+            parentId: null, forkTurnIndex: 0, pos: { x: 215, y: 36 },
+            inputs: { 'f-req': 1, 'f-load': 1 }, iterated: {}, outputs: {}, refs: [],
+            turns: [{
+              id: 'm-t1', starred: false, starTitle: '', time: '19:24',
+              user: '先读一下需求说明和压测数据，自习室预约系统最核心的两个问题是什么？',
+              ai: '核心问题有两个：\n1. **爽约率 32%**：大量占座未到场导致 08:15 集中释放 112 个空位；\n2. **释放冲突率 51.2%**：比早 8 点放号（38.6%）还高，二次抢座体验最差。',
+              tools: [{ type: 'read', text: 'AI 自动读取并挂载了 需求说明.md (v1)、压测数据.csv (v1)' }]
+            }]
+          }
+        },
+        composerDraft: '', composerRefs: []
+      };
+    }
+  },
+  {
+    short: '改写提问分支',
+    tag: '② 重点入口：历史提问旁的「✎ 改写并分支」',
+    title: '历史提问太泛？一键「✎ 改写并分支」，原主线完好保留',
+    desc: '第 2 轮随手问了人工巡查旧思路，发现走偏了。不用重头开聊，直接点「✎ 改写并分支」继承第 1 轮上下文换问法；旧思路可标记为「已归档」折叠起来。',
+    tryTip: '👉 点击外层画布上的「旧思路（已归档）」和「主线」可随时对比两条路径',
+    targetSelector: '#spotEditFork',
+    build(){
+      const st = STEPS[0].build();
+      st.branches.main.turns.push({
+        id: 'm-t2', starred: false, starTitle: '', time: '19:31',
+        user: '结合 32% 爽约率和 51% 释放冲突，有哪些截然不同的架构思路值得分开探索？',
+        ai: '建议拆成两条路线平行探索：\n- **分支 A（信用惩戒）**：改动最小，从规则侧压低爽约；\n- **分支 B（动态候补）**：让临时空位自动流转。',
+        tools: []
+      });
+      st.branches.old = {
+        id: 'old', code: '旧', title: '人工巡查旧思路', status: 'archived',
+        summary: '原第 2 轮试探人工巡查，成本过高已标记「已归档」。',
+        parentId: 'main', forkTurnIndex: 1, pos: { x: 36, y: 235 },
+        inputs: { 'f-req': 1, 'f-load': 1 }, iterated: {}, outputs: {}, refs: [],
+        turns: [{
+          id: 'old-t2', starred: false, starTitle: '', time: '19:28',
+          user: '那直接靠管理员定时巡查清理占座行不行？',
+          ai: '600 座规模下巡查人力成本过高且易引发纠纷，建议改为纯软件机制。',
+          tools: []
+        }]
+      };
+      return st;
+    }
+  },
+  {
+    short: '平行分叉进内层',
+    tag: '③ 重点操作：点「内层 →」或双击分支 B 节点',
+    title: '从第 2 轮分叉 A / B，状态清晰、双击钻入内层文档演进图',
+    desc: '在主线第 2 轮点「⑂ 从这里分支」拆出 A、B 两条路线，节点带状态徽标（探索中 / 已采纳 / 已归档）。双击节点或点「内层 →」钻入分支内层。',
+    tryTip: '👉 直接点击高亮的「内层 →」按钮进入分支 B 的三列文档演进画布！',
+    targetSelector: '[data-enter-inner="b"]',
+    build(){
+      const st = STEPS[1].build();
+      delete st.branches.old;
+      st.activeBranchId = 'b';
+      st.branches.a = {
+        id: 'a', code: 'A', title: '分支A：信用分与定时释放', status: 'exploring',
+        summary: '纯讨论未写文档；已标星信用惩戒三层规则。',
+        parentId: 'main', forkTurnIndex: 2, pos: { x: 36, y: 235 },
+        inputs: { 'f-req': 1, 'f-load': 1 }, iterated: {}, outputs: {}, refs: [],
+        turns: [{
+          id: 'a-t3', starred: true, starTitle: '提前30分免扣+违约2次冻3天', time: '19:50',
+          user: '先走最轻量的信用惩戒路线，怎么设规则既有效又不误伤正常请假？',
+          ai: '建议三层规则：\n1. **提前 30 分钟免费取消**；\n2. 迟到 15 分钟释放记违约 1 次；\n3. **30 天累计 2 次违约冻结 3 天**（允许现场捡漏）。',
+          tools: []
+        }]
+      };
+      st.branches.b = {
+        id: 'b', code: 'B', title: '分支B：动态候补与签到', status: 'adopted',
+        summary: '已采纳为主方案：原地迭代需求与方案至 v2。',
+        parentId: 'main', forkTurnIndex: 2, pos: { x: 396, y: 235 },
+        inputs: { 'f-load': 1 },
+        iterated: { 'f-req': { from: 1, to: 2 }, 'f-planB': { from: 1, to: 2 } },
+        outputs: {}, refs: [],
+        turns: [{
+          id: 'b-t3', starred: false, starTitle: '', time: '20:02',
+          user: '另一条思路：重点解决空位浪费，设计动态候补和签到方案并写一份架构文档。',
+          ai: '初版方案已直接落盘为 `docs/方案B_候补架构设计.md (v1)`，左侧文件树与内层画布同步可见。',
+          tools: [{ type: 'doc', docId: 'f-planB', ver: 1, text: 'AI 已生成落盘文档《docs/方案B_候补架构设计.md v1》' }]
+        }]
+      };
+      return st;
+    }
+  },
+  {
+    short: '内层演进与标星',
+    tag: '④ 看这里：参考文档 | 原地迭代 (v1→v2) | 新建产出 + 短标题标星',
+    title: '内层画布：同文档原地迭代不重复占位 + 短标题 ⭐ 标星',
+    desc: '同一文档在本分支内修改升版（如 方案B v1 → v2），自动归入中间「原地迭代」列不再左右重复；下方集中列出带一句话短结论标题的标星轮次。',
+    tryTip: '👉 点中间黄色「原地迭代」文档看 Diff，或点下方标星轮次跳回右侧原文',
+    targetSelector: '#spotDocFlow',
+    build(){
+      const st = STEPS[2].build();
+      st.branches.b.turns.push({
+        id: 'b-t4', starred: true, starTitle: '改二维码+Wi-Fi校验，加HOLD锁态', time: '20:20',
+        user: '把《需求说明》更新到 v2：禁止蓝牙信标，只能用二维码 + 校园网 Wi-Fi。请更新方案文档。',
+        cites: [{ label: '需求说明.md v2' }],
+        ai: '已按 `需求说明.md (v2)`（分支 A 仍锁 v1 快照）更新 `docs/方案B_候补架构设计.md (v2)`，改用二维码+校园网校验。',
+        tools: [
+          { type: 'read', text: 'AI 自动比对 需求说明.md v1 → v2' },
+          { type: 'doc', docId: 'f-planB', ver: 2, text: 'AI 更新文档《docs/方案B_候补架构设计.md v2》' }
+        ]
+      });
+      st.canvasView = 'inner';
+      return st;
+    }
+  },
+  {
+    short: 'L1快照与改盘检测',
+    tag: '⑤ 看这里：L1 外部改盘检测 + 与 Git 零冲突',
+    title: 'L1 文件版本管理：独立存 .tracespace/ 快照，外部改盘自动提醒',
+    desc: '在 Typora 改了需求说明后，TraceSpace 检测到硬盘变动，顶部弹出「存为新版本」或「暂不更新（不撤销硬盘改动）」，绝不碰你的 Git 仓库；分支 A 仍稳锁 v1。',
+    tryTip: '👉 可点下方「A 锁定 v1」验证版本隔离，或在「自由沙盒」亲手测试外部改盘！',
+    targetSelector: '#spotSyncBanner',
+    build(){
+      const st = STEPS[3].build();
+      st.diskDirtyReq = true;
+      st.tabs.push({ id: 'doc:f-req', type: 'doc', docId: 'f-req', viewVer: 2, title: '需求说明.md' });
+      st.activeTabId = 'doc:f-req';
+      st.showDiff = true;
+      return st;
+    }
+  },
+  {
+    short: '标星与圆点导航',
+    tag: '⑥ 重点操作：悬停右侧边缘圆点条（★ 为标星轮次）',
+    title: '右侧边缘「轮次圆点导航条」+ 标星短标题联动',
+    desc: 'AI 提议拆出分支 C 专项核查并发风险。第 5 轮得出核心结论后点 ★ 标星，自动提炼短标题「禁止广播，改队首1:1预锁」，在圆点条、内层画布和 @ 菜单一眼可见。',
+    tryTip: '👉 把鼠标移到最右边高亮的竖排圆点条上，悬停预览带短标题的摘要！',
+    targetSelector: '#turnMinimap',
+    build(){
+      const st = STEPS[4].build();
+      st.diskDirtyReq = false; st.showDiff = false; st.activeTabId = 'canvas'; st.canvasView = 'inner';
+      st.branches.b.turns[1].tools.push({ type: 'propose', targetBranchId: 'c', text: 'AI 提议：08:15 释放并发风险适合单开分支核查', btnText: '切到 分支C' });
+      st.branches.c = {
+        id: 'c', code: 'C', title: '分支C：高峰候补并发风险核查', status: 'exploring',
+        summary: '已标星核心结论：禁止广播，改队首 1:1 预锁 3 分钟。',
+        parentId: 'b', forkTurnIndex: 4, pos: { x: 396, y: 440 },
+        inputs: { 'f-req': 2, 'f-load': 1, 'f-planB': 2 }, iterated: {}, outputs: {}, refs: [],
+        turns: [{
+          id: 'c-t5', starred: true, starTitle: '禁止广播，改队首1:1预锁', time: '20:32',
+          user: '按压测数据，08:15 同时释放 112 座如果广播通知候补队列，会出什么问题？',
+          cites: [{ label: '压测数据.csv v1' }],
+          ai: '核查明确：**禁止全员广播。** 08:15 已有 860 QPS、**51.2% 冲突率**，广播会制造二次惊群。\n应改为 **队首 1:1 独占预锁 3 分钟 + Redis Lua 原子分配**。已点 ★ 标星，回分支 B 直接 `@` 这一轮即可。',
+          tools: [{ type: 'read', text: 'AI 读取 压测数据.csv (v1) 完成核查' }]
+        }]
+      };
+      st.activeBranchId = 'c';
+      return st;
+    }
+  },
+  {
+    short: '多目标@综合',
+    tag: '⑦ 重点操作：点芯片预览，再点「发送并综合」',
+    title: '多粒度多目标 @ 引用：直接 @ 标星短标题与文档 v2',
+    desc: '回到分支 B，在输入框同时 @「分支A·第3轮★ 提前30分免扣」+「分支C·第5轮★ 禁止广播改预锁」+「需求说明.md v2」。画布用虚线标出跨分支引用。',
+    tryTip: '👉 点击任意 @ 芯片预览注入内容，再点「发送并综合 →」生成最终落盘文档！',
+    targetSelector: '#spotComposer',
+    build(){
+      const st = STEPS[5].build();
+      st.activeBranchId = 'b'; st.activeTabId = 'canvas'; st.canvasView = 'outer';
+      st.branches.b.refs = [{ fromBranchId: 'a', label: '@分支A·第3轮★' }, { fromBranchId: 'c', label: '@分支C·第5轮★' }];
+      st.composerRefs = [
+        { label: '分支A·第3轮★ 提前30分免扣', preview: '【分支A 第3轮★】提前 30 分钟免费取消；迟到 15 分钟释放；30 天违约 2 次冻结 3 天。' },
+        { label: '分支C·第5轮★ 禁止广播改预锁', preview: '【分支C 第5轮★】禁止全员广播，改为队首 1:1 独占预锁 3 分钟 + Redis Lua 原子分配。' },
+        { label: '需求说明.md v2', docId: 'f-req', ver: 2, preview: DOCS['f-req'].versions[1].content }
+      ];
+      st.composerDraft = '保留分支 B 的扫码+校园网签到，融合分支 A 的信用规则与分支 C 的防惊群结论，生成最终落地方案文档。';
+      return st;
+    }
+  },
+  {
+    short: '三栏对比与最终稿',
+    tag: '⑧ 看这里：三栏分支对比（文档版本矩阵 + 标星对照 + 产出差异）',
+    title: '最终方案落盘 + 三栏分支对比与演进链一键追溯',
+    desc: 'AI 综合生成《docs/自习室预约最终方案.md (v1)》落盘进文件树；顶部切「对比」标签页可一眼对照两侧文档版本差异、标星结论与产出清单。',
+    tryTip: '👉 点击「打开最终方案文档 →」还可点击演进链跳回原轮次！演练完成，去自由沙盒随便试。',
+    targetSelector: '#spotCompareWrap',
+    build(){
+      const st = STEPS[6].build();
+      st.composerRefs = []; st.composerDraft = '';
+      st.branches.b.outputs['f-final'] = 1;
+      st.branches.b.summary = '已综合 A/C 标星结论并落盘《自习室预约最终方案.md v1》。';
+      st.branches.b.turns.push({
+        id: 'b-t5', starred: true, starTitle: '最终落地方案定稿落盘', time: '20:45',
+        user: '保留分支 B 的扫码+校园网签到，融合分支 A 的信用规则与分支 C 的防惊群结论，生成最终落地方案文档。',
+        cites: [{ label: '分支A·第3轮★' }, { label: '分支C·第5轮★' }, { label: '需求说明.md v2' }],
+        ai: '已生成最终落地方案文档并落盘到左侧 `docs/自习室预约最终方案.md (v1)`，自动挂接全部 3 处来源演进链。',
+        tools: [{ type: 'doc', docId: 'f-final', ver: 1, text: 'AI 已生成落盘文档《docs/自习室预约最终方案.md v1》' }]
+      });
+      st.tabs.push(
+        { id: 'doc:f-final', type: 'doc', docId: 'f-final', viewVer: 1, title: '自习室预约最终方案.md' },
+        { id: 'compare:a-b', type: 'compare', pair: ['a', 'b'], title: '对比：分支A vs 分支B' }
+      );
+      st.activeTabId = 'compare:a-b';
+      return st;
+    }
+  }
+];
+
+let stepIdx = 0, tourVisible = true, S = STEPS[0].build();
+const getDocVer = (did, ver) => { const d = DOCS[did]; return d ? (d.versions.find(v=>v.ver===ver) || d.versions.at(-1)) : null; };
+function getAllBranchDocs(b){
+  const m = { ...(b.inputs||{}) };
+  for(const [k,it] of Object.entries(b.iterated||{})) m[k] = it.to;
+  for(const [k,v] of Object.entries(b.outputs||{})) m[k] = v;
+  return m;
+}
+function getBranchTimeline(bid){
+  const b = S.branches[bid]; if(!b) return [];
+  let list = [];
+  if(b.parentId && S.branches[b.parentId]) list = getBranchTimeline(b.parentId).slice(0, b.forkTurnIndex).map(x=>({...x, inherited:true}));
+  const base = list.length;
+  b.turns.forEach((t, i) => {
+    list.push({ branchId:b.id, turnId:t.id, turnNo:base+i+1, starred:!!t.starred, starTitle:t.starTitle||'', time:t.time||'刚刚', inherited:false, isForkStart:i===0&&!!b.parentId, ...t });
+  });
+  return list;
+}
+
+function goStep(idx){ stepIdx = Math.max(0, Math.min(STEPS.length-1, idx)); S = STEPS[stepIdx].build(); tourVisible = true; renderAll(); }
+
+function renderTopSteps(){
+  $('stepStrip').innerHTML = STEPS.map((st,i)=>`<button class="sdot ${i===stepIdx?'now':i<stepIdx?'done':''}" data-step="${i}" title="${esc(st.short)}">${i+1}${i===stepIdx?' · '+esc(st.short):''}</button>`).join('');
+  $('btnToggleTour').textContent = tourVisible ? '隐藏聚焦提示' : '显示当前步提示';
+}
+
+function renderFiles(){
+  $('colFiles').classList.toggle('collapsed', !S.filesOpen);
+  $('railFiles').classList.toggle('active', S.filesOpen);
+  const b = S.branches[S.activeBranchId], mounted = getAllBranchDocs(b);
+  const files = Object.values(DOCS).filter(d => (d.id!=='f-final' || stepIdx>=7) && (d.id!=='f-planB' || stepIdx>=2));
+  $('fileCount').textContent = Object.keys(mounted).length + '/' + files.length;
+  const groups = {}; files.forEach(f => (groups[f.folder] ||= []).push(f));
+  let html = '';
+  for(const [folder, items] of Object.entries(groups)){
+    html += `<div class="folder-label">▾ 📁 ${esc(folder)}</div>`;
+    items.forEach(f => {
+      const mv = mounted[f.id], act = S.activeTabId==='doc:'+f.id, dirty = f.id==='f-req' && S.diskDirtyReq;
+      html += `<div class="file-row ${act?'active':''}" data-open-doc="${f.id}" data-doc-ver="${mv||1}"><span>📄</span><span class="file-name">${esc(f.title)}</span>${dirty?'<span class="dirty-tag">磁盘变更</span>':(f.createdByAI?'<span class="ai-tag">AI</span>':'')}${!dirty&&mv?`<span class="ver-badge ${mv>1?'v2':''}">v${mv}</span>`:''}</div>`;
+    });
+  }
+  $('fileList').innerHTML = html;
+}
+
+function renderCenter(){
+  $('tabBar').innerHTML = S.tabs.map(t => `<div class="tab ${S.activeTabId===t.id?'active':''}" data-tab="${t.id}"><span>${t.type==='canvas'?'🗺':t.type==='compare'?'⇄':'📄'}</span><span>${esc(t.title)}</span>${t.pinned?'':`<button class="tab-close" data-close-tab="${t.id}">×</button>`}</div>`).join('');
+  const tab = S.tabs.find(t=>t.id===S.activeTabId) || S.tabs[0];
+  if(tab.type==='canvas'){
+    const b = S.branches[S.activeBranchId], all = getAllBranchDocs(b);
+    if(S.canvasView==='outer'){
+      const W=258, H=144; let svg='';
+      Object.values(S.branches).forEach(br => {
+        if(br.parentId && S.branches[br.parentId]){
+          const p=S.branches[br.parentId], x1=p.pos.x+W/2, y1=p.pos.y+H, x2=br.pos.x+W/2, y2=br.pos.y, my=(y1+y2)/2;
+          svg += `<path class="edge-fork" d="M${x1} ${y1} C${x1} ${my}, ${x2} ${my}, ${x2} ${y2}"/>`;
+          const lbl=`从第 ${br.forkTurnIndex} 轮分出`, bw=lbl.length*10+16, lx=(x1+x2)/2;
+          svg += `<rect class="edge-label-bg" x="${lx-bw/2}" y="${my-10}" width="${bw}" height="20" rx="6"/><text class="edge-label-txt" x="${lx}" y="${my+4}" text-anchor="middle">${lbl}</text>`;
+        }
+        (br.refs||[]).forEach(r => {
+          const src=S.branches[r.fromBranchId]; if(!src) return;
+          const path = src.pos.x < br.pos.x ? `M${src.pos.x+W} ${src.pos.y+66} Q${(src.pos.x+W+br.pos.x)/2} ${src.pos.y+18} ${br.pos.x} ${br.pos.y+66}` : `M${src.pos.x+W} ${src.pos.y+55} Q${br.pos.x+W+55} ${(src.pos.y+br.pos.y)/2} ${br.pos.x+W} ${br.pos.y+75}`;
+          svg += `<path class="edge-ref" d="${path}"/>`;
+        });
+      });
+      const nodes = Object.values(S.branches).map(br => {
+        const tl=getBranchTimeline(br.id), isAct=br.id===S.activeBranchId, starCnt=br.turns.filter(x=>x.starred).length;
+        const sm = STATUS_META[br.status || 'exploring'];
+        const pills = Object.entries(getAllBranchDocs(br)).slice(0,2).map(([did,v])=>`<span class="mpill ${v>1?'v2':''}">📄 ${esc(DOCS[did].title.replace(/\.md$|\.csv$/,''))} v${v}</span>`).join('') + (starCnt?`<span class="mpill star">★ ${starCnt} 标星</span>`:'');
+        return `<div class="bnode ${isAct?'active':''} ${br.status==='archived'?'archived':''}" data-switch-branch="${br.id}" data-dbl-enter="${br.id}" style="left:${br.pos.x}px;top:${br.pos.y}px">
+          <div class="bnode-top"><span class="btag ${br.id==='a'?'a':br.id==='b'?'b':br.id==='c'?'c':''}">${esc(br.code)}</span><span class="bnode-title">${esc(br.title)}</span><span class="st-pill ${sm.cls}">${sm.label}</span></div>
+          <div class="bnode-sum">${esc(br.summary)}</div>
+          <div class="bnode-pills">${pills}</div>
+          <div class="bnode-foot"><span>${tl.length} 轮</span><button class="enter-btn" data-enter-inner="${br.id}">内层 →</button></div>
+        </div>`;
+      }).join('');
+      $('tabBody').innerHTML = `<div class="subbar"><div class="seg"><button class="active" data-cview="outer">外层 · 对话分支 (${Object.keys(S.branches).length})</button><button data-cview="inner">内层 · ${esc(b.code)} 文档演进 (${Object.keys(all).length})</button></div><span style="font-size:12px;color:var(--muted)">1:1 映射 DSH Session · 单击切对话 · 双击进内层</span></div><div class="canvas-wrap"><div class="canvas-inner"><svg class="canvas-svg">${svg}</svg>${nodes}</div></div>`;
+    } else {
+      const inCards = Object.entries(b.inputs||{}).map(([did,v])=>`<div class="dcard" data-open-doc="${did}" data-doc-ver="${v}"><div class="dcard-top"><span>📄</span><span class="dcard-title">${esc(DOCS[did].title)}</span><span class="ver-badge ${v>1?'v2':''}">v${v}</span></div><div class="dcard-sub">${esc(getDocVer(did,v).summary)}</div></div>`).join('');
+      const iterCards = Object.entries(b.iterated||{}).map(([did,it])=>`<div class="dcard iter" data-open-doc="${did}" data-doc-ver="${it.to}"><div class="dcard-top"><span>🔄</span><span class="dcard-title">${esc(DOCS[did].title)}</span><span class="ver-badge v2">v${it.from}→v${it.to}</span></div><div class="dcard-sub">${esc(getDocVer(did,it.to).summary)}</div></div>`).join('');
+      const outCards = Object.entries(b.outputs||{}).map(([did,v])=>`<div class="dcard out" data-open-doc="${did}" data-doc-ver="${v}"><div class="dcard-top"><span>📄</span><span class="dcard-title">${esc(DOCS[did].title)}</span>${DOCS[did].createdByAI?'<span class="ai-tag">AI</span>':''}<span class="ver-badge">v${v}</span></div><div class="dcard-sub">${esc(getDocVer(did,v).summary)}</div></div>`).join('');
+      const stars = getBranchTimeline(b.id).filter(x=>!x.inherited && x.starred);
+      const starHtml = stars.length ? stars.map(st=>`<div class="star-item" data-jump-turn="${b.id}:${st.turnId}"><div style="font-size:12.5px;font-weight:800;color:#92400E">★ ${esc(st.starTitle||'重点轮次')} <span style="font-weight:400;font-size:11px;color:var(--muted)">第 ${st.turnNo} 轮</span></div><div style="font-size:12px;color:#57534E;margin-top:2px">${esc(st.ai.replace(/\*\*/g,'').slice(0,95))}…</div></div>`).join('')
+        : `<div style="font-size:12px;color:var(--muted);margin-top:6px">在右侧任意 AI 回复下方点 ☆ 标星，会自动生成短结论标题并汇集在这里。</div>`;
+      $('tabBody').innerHTML = `<div class="subbar"><div style="display:flex;align-items:center;gap:7px"><button class="crumb-link" data-cview="outer">← 返回外层对话分支</button><span style="color:var(--muted)">/</span><b>${esc(b.title)} · 内层文档演进画布</b></div></div>
+      <div class="inner-canvas">
+        <div class="summary-strip"><span style="font-size:11.5px;font-weight:700;color:var(--primary)">分支整体概要</span><div style="font-size:12.5px">${esc(b.summary)}</div></div>
+        <div class="doc-flow" id="spotDocFlow"><div class="flow-grid-3">
+          <div class="flow-col"><div class="flow-col-title">📥 参考 / 输入 (${Object.keys(b.inputs||{}).length})</div><div class="flow-stack">${inCards||'<div style="font-size:11.5px;color:var(--muted)">无只读输入</div>'}</div></div>
+          <div class="flow-col iter"><div class="flow-col-title">🔄 本分支原地迭代 (${Object.keys(b.iterated||{}).length})</div><div class="flow-stack">${iterCards||'<div style="font-size:11.5px;color:var(--muted)">暂无原地升版文档</div>'}</div></div>
+          <div class="flow-col out"><div class="flow-col-title">📤 本分支新建产出 (${Object.keys(b.outputs||{}).length})</div><div class="flow-stack">${outCards||'<div style="font-size:11.5px;color:var(--muted)">暂无新建文档</div>'}</div></div>
+        </div></div>
+        <div class="starred-box"><div style="font-weight:700;font-size:13px;color:#92400E">⭐ 本分支标星重点轮次 (${stars.length}) <span style="font-weight:400;font-size:11.5px;color:var(--muted)">带一句话短标题 · 点击回跳右侧原文</span></div>${starHtml}</div>
+      </div>`;
+    }
+  } else if(tab.type==='doc'){
+    const d = DOCS[tab.docId], vo = getDocVer(tab.docId, tab.viewVer);
+    const linHtml = (vo.lineage||[]).map(n =>
+      n.type==='turn' ? `<button class="lin-node turn" data-jump-turn="${n.branchId}:${n.turnId}">💬 ${esc(n.label)}</button>`
+      : n.type==='doc' ? `<button class="lin-node" data-open-doc="${n.docId}" data-doc-ver="${n.ver}" style="cursor:pointer">📄 ${esc(n.label)}</button>`
+      : `<span class="lin-node">${esc(n.label)}</span>`
+    ).join('<span class="lin-arrow">+</span>') + `<span class="lin-arrow">→</span><span class="lin-node cur">📄 ${esc(d.title)} v${vo.ver}</span>`;
+    const usage = Object.values(S.branches).filter(x=>getAllBranchDocs(x)[d.id]).map(x=>`<button class="usage-chip" data-switch-branch="${x.id}">${esc(x.code)} 锁定 <b>v${getAllBranchDocs(x)[d.id]}</b></button>`).join('');
+    const syncBanner = S.diskDirtyReq && d.id==='f-req' ? `<div class="sync-banner" id="spotSyncBanner"><div><b>⚡ 检测到硬盘文件外部修改（尚未存为新版本）</b> · TraceSpace 快照独立存 .tracespace/，不冲突用户 Git。</div><div style="display:flex;gap:6px"><button class="btn-primary btn-sm" id="btnDemoIngest">存为 v3</button><button class="btn-outline btn-sm" id="btnDemoKeep">暂不更新（保留硬盘）</button><button class="btn-outline btn-sm" id="btnDemoCheckout">恢复 v1 到硬盘</button></div></div>` : '';
+    let body = `<div class="content-box">${esc(vo.content)}</div>`;
+    if(S.showDiff && d.versions.length > 1){
+      const aL=d.versions[0].content.split('\n'), bL=vo.content.split('\n'), aS=new Set(aL), bS=new Set(bL);
+      body = `<div class="diff-box"><div class="diff-head">v1 → v${vo.ver} 差异对比（仅当前分支生效，分支 A 仍锁 v1）</div>` +
+        aL.map(l=>`<div class="diff-line ${bS.has(l)?'diff-eq':'diff-del'}">${bS.has(l)?'  ':'- '}${esc(l)}</div>`).join('') +
+        bL.filter(l=>!aS.has(l)).map(l=>`<div class="diff-line diff-add">+ ${esc(l)}</div>`).join('') + `</div>`;
+    }
+    $('tabBody').innerHTML = `<div class="detail-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:17px">📄</span><b style="font-size:16px">${esc(d.title)}</b>${d.createdByAI?'<span class="ai-tag">AI生成</span>':''}<span class="ver-badge ${vo.ver>1?'v2':''}">v${vo.ver}</span></div>
+        ${d.versions.length>1 ? `<button class="btn-outline btn-sm" id="btnToggleDiff">${S.showDiff?'看正文':'对比差异 Diff'}</button>` : ''}
+      </div>
+      ${syncBanner}
+      <div class="lineage-box">
+        <div class="lineage-title"><span>演进关系（系统自动记录 · 点击对话轮次可跳回右侧原文）</span><span>共 ${d.versions.length} 版</span></div>
+        <div class="lineage-chain">${linHtml}</div>
+        <div class="usage-row"><span>各分支锁定版本：</span>${usage}</div>
+      </div>
+      ${body}
+    </div>`;
+  } else if(tab.type==='compare'){
+    const ba=S.branches.a, bb=S.branches.b, da=getAllBranchDocs(ba), db=getAllBranchDocs(bb);
+    const ids = Array.from(new Set([...Object.keys(da), ...Object.keys(db)]));
+    const rows = ids.map(did => {
+      const d=DOCS[did], va=da[did], vb=db[did], diff=va!==vb;
+      return `<tr><td><b>📄 ${esc(d.title)}</b></td>
+        <td class="${diff?'cmp-diff':''}">${va?`<span class="ver-badge ${va>1?'v2':''}">v${va}</span> ${esc(getDocVer(did,va).summary)}`:'<span style="color:var(--muted)">未选用</span>'}</td>
+        <td class="${diff?'cmp-diff':''}">${vb?`<span class="ver-badge ${vb>1?'v2':''}">v${vb}</span> ${esc(getDocVer(did,vb).summary)}`:'<span style="color:var(--muted)">未选用</span>'}</td></tr>`;
+    }).join('');
+    const sa = getBranchTimeline('a').filter(x=>!x.inherited&&x.starred), sb = getBranchTimeline('b').filter(x=>!x.inherited&&x.starred);
+    $('tabBody').innerHTML = `<div class="cmp-wrap" id="spotCompareWrap">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">三栏分支对比：分支 A vs 分支 B</b><button class="btn-primary btn-sm" data-open-doc="f-final" data-doc-ver="1">打开最终方案文档 →</button></div>
+      <div class="cmp-sec">
+        <div style="font-weight:700;font-size:12.5px;color:var(--slate);margin-bottom:8px">① 文档版本差异矩阵</div>
+        <table class="cmp-table"><thead><tr><th style="width:28%">文档</th><th style="width:36%">分支 A 锁定版本</th><th style="width:36%">分支 B 锁定版本</th></tr></thead><tbody>${rows}</tbody></table>
+      </div>
+      <div class="cmp-sec">
+        <div style="font-weight:700;font-size:12.5px;color:var(--slate);margin-bottom:8px">② 双方 ⭐ 标星重点轮次对照</div>
+        <div class="cmp-cards">
+          <div class="cmp-box"><span class="btag a">A</span> <b>信用分路线</b>${sa.map(s=>`<div class="star-item" data-jump-turn="a:${s.turnId}"><b>★ ${esc(s.starTitle)}</b></div>`).join('')}</div>
+          <div class="cmp-box"><span class="btag b">B</span> <b>动态候补路线</b>${sb.map(s=>`<div class="star-item" data-jump-turn="b:${s.turnId}"><b>★ ${esc(s.starTitle)}</b></div>`).join('')}</div>
+        </div>
+      </div>
+      <div class="cmp-sec">
+        <div style="font-weight:700;font-size:12.5px;color:var(--slate);margin-bottom:8px">③ 产出与迭代文档清单差异</div>
+        <div class="cmp-cards">
+          <div class="cmp-box" style="font-size:12px;color:var(--muted)">分支 A：纯讨论未产出文档</div>
+          <div class="cmp-box" style="font-size:12px">分支 B：迭代 <b>需求说明 v2</b>、<b>方案B v2</b>，新建 <b>自习室预约最终方案 v1</b></div>
+        </div>
+      </div>
+    </div>`;
+  }
+}
+
+function renderChat(){
+  const b = S.branches[S.activeBranchId], parent = b.parentId ? S.branches[b.parentId] : null, sm = STATUS_META[b.status||'exploring'];
+  $('chatHead').innerHTML = `<div><div style="display:flex;align-items:center;gap:6px;font-weight:700;font-size:13.5px"><span class="btag ${b.id==='a'?'a':b.id==='b'?'b':b.id==='c'?'c':''}">${esc(b.code)}</span><span>${esc(b.title)}</span><span class="st-pill ${sm.cls}">${sm.label}</span></div>
+    <div style="font-size:11.5px;color:var(--muted)">${parent ? `分叉自 ${parent.code} · 第 ${b.forkTurnIndex} 轮` : '任务主线 · 1:1 映射 DSH Session'}</div></div>
+    <button class="btn-outline btn-sm" data-enter-inner="${b.id}">内层文档 (${Object.keys(getAllBranchDocs(b)).length})</button>`;
+
+  const tl = getBranchTimeline(b.id);
+  $('chatFeed').innerHTML = tl.map((item, idx) => {
+    const div = item.isForkStart ? `<div class="fork-divider">以下从 ${S.branches[b.parentId].code} 第 ${b.forkTurnIndex} 轮分叉独立探索</div>` : '';
+    const cites = (item.cites||[]).length ? `<div class="cite-row">${item.cites.map(c=>`<span class="cite-chip">@${esc(c.label)}</span>`).join('')}</div>` : '';
+    const tools = (item.tools||[]).map(tl =>
+      tl.type==='read' ? `<div class="ai-tool-card read">🔍 ${esc(tl.text)}</div>`
+      : tl.type==='doc' ? `<div class="ai-tool-card"><span>📄 ${esc(tl.text)}</span><button class="btn-outline btn-sm" data-open-doc="${tl.docId}" data-doc-ver="${tl.ver}">打开文档</button></div>`
+      : tl.type==='propose' ? `<div class="ai-tool-card propose"><span>🌿 ${esc(tl.text)}</span><button class="btn-primary btn-sm" data-switch-branch="${tl.targetBranchId}">${esc(tl.btnText)}</button></div>` : ''
+    ).join('');
+    const actsId = idx === tl.length - 1 ? 'id="spotAiActs"' : '';
+    const editId = idx === tl.length - 1 ? 'id="spotEditFork"' : '';
+    return `${div}<div class="turn-box ${item.inherited?'inherited':''}" id="turn-${item.turnId}">
+      <div class="user-row"><div class="user-bubble">${cites}${esc(item.user)}</div><div class="turn-meta"><span>第 ${item.turnNo} 轮${item.inherited?' · 继承':''}</span><button class="act-chip" ${editId} data-demo-edit="1">✎ 改写并分支</button></div></div>
+      <div class="ai-row"><div class="ai-ava">AI</div><div class="ai-body">${tools}<div class="ai-text">${md(item.ai)}</div>
+        <div class="ai-acts" ${actsId}>
+          <button class="act-chip" data-demo-fork="1">⑂ 从这里分支</button>
+          ${!item.inherited ? `<button class="act-chip ${item.starred?'starred':''}" data-toggle-star="${item.turnId}">${item.starred?`★ ${esc(item.starTitle||'已标星')}`:'☆ 标星'}</button>` : ''}
+          <button class="act-chip" data-demo-at="1">@ 引用此轮</button>
+        </div>
+      </div></div>
+    </div>`;
+  }).join('');
+
+  $('turnMinimap').innerHTML = tl.map((item, idx) => `<button class="mdot ${item.starred?'starred':''} ${idx===tl.length-1?'cur':''}" data-mini-jump="${item.turnId}" data-mini-idx="${idx}" title="第 ${item.turnNo} 轮">${item.starred?'★':''}</button>`).join('');
+
+  const chips = (S.composerRefs||[]).map((r,i)=>`<span class="achip" data-preview-draft-ref="${i}">@${esc(r.label)}</span>`).join('');
+  $('composer').innerHTML = `<div id="spotComposer">${chips?`<div class="attached-chips">${chips}</div>`:''}<div class="input-shell"><textarea placeholder="可随时自由体验或在自由沙盒中提问...">${esc(S.composerDraft||'')}</textarea><div class="input-foot"><span style="font-size:11.5px;color:var(--muted)">${chips?'已挂接 3 个跨分支引用（点击芯片可预览）':'支持 @整段对话 / @标星短标题 / @文档'}</span><button class="btn-primary btn-sm" id="btnSendDemo">${stepIdx===6?'发送并综合 →':'发送 ↵'}</button></div></div></div>`;
+}
+
+function positionSpotlight(){
+  const layer = $('tourLayer');
+  if(!tourVisible){ layer.classList.add('hidden'); return; }
+  const cur = STEPS[stepIdx], el = document.querySelector(cur.targetSelector);
+  layer.classList.remove('hidden');
+  if(!el){ ['scrimT','scrimB','scrimL','scrimR'].forEach(id=>$(id).style.display='none'); $('spotBox').style.display='none'; return; }
+  el.scrollIntoView({ behavior:'instant', block:'nearest', inline:'nearest' });
+  const r = el.getBoundingClientRect(), pad = 6;
+  const top = Math.max(48, r.top - pad), left = Math.max(4, r.left - pad);
+  const width = Math.min(window.innerWidth - left - 4, r.width + pad * 2);
+  const height = Math.min(window.innerHeight - top - 4, r.height + pad * 2);
+  ['scrimT','scrimB','scrimL','scrimR'].forEach(id=>$(id).style.display='block');
+  $('spotBox').style.display='block';
+  Object.assign($('scrimT').style, { top:'48px', left:'0', right:'0', height:Math.max(0,top-48)+'px' });
+  Object.assign($('scrimB').style, { top:(top+height)+'px', left:'0', right:'0', bottom:'0' });
+  Object.assign($('scrimL').style, { top:top+'px', left:'0', width:left+'px', height:height+'px' });
+  Object.assign($('scrimR').style, { top:top+'px', left:(left+width)+'px', right:'0', height:height+'px' });
+  Object.assign($('spotBox').style, { top:top+'px', left:left+'px', width:width+'px', height:height+'px' });
+  $('spotTag').textContent = cur.tag;
+
+  const co = $('callout');
+  co.innerHTML = `<div class="callout-top"><span class="callout-step">第 ${stepIdx+1} / ${STEPS.length} 步</span><button class="callout-hide" id="btnHideCallout">收起提示 · 自由操作</button></div>
+    <h3>${esc(cur.title)}</h3><p>${esc(cur.desc)}</p><div class="callout-try">${esc(cur.tryTip)}</div>
+    <div class="callout-foot"><button class="cbtn-ghost" id="cPrev" ${stepIdx===0?'disabled':''}>← 上一步</button><button class="cbtn-next" id="cNext">${stepIdx===STEPS.length-1?'重新演练 ↺':'下一步 →'}</button></div>`;
+  const cw = 360, ch = co.offsetHeight || 225, vw = window.innerWidth, vh = window.innerHeight, gap = 16;
+  let cx, cy;
+  if(left + width + gap + cw <= vw - 12){ cx = left + width + gap; cy = Math.min(vh - ch - 14, Math.max(60, top)); }
+  else if(left - gap - cw >= 12){ cx = left - gap - cw; cy = Math.min(vh - ch - 14, Math.max(60, top)); }
+  else if(top + height + gap + ch <= vh - 12){ cx = Math.min(vw - cw - 12, Math.max(12, left)); cy = top + height + gap; }
+  else { cx = Math.min(vw - cw - 12, Math.max(12, left)); cy = Math.max(58, top - gap - ch); }
+  co.style.left = Math.round(cx) + 'px'; co.style.top = Math.round(cy) + 'px';
+}
+
+function renderAll(){ renderTopSteps(); renderFiles(); renderCenter(); renderChat(); requestAnimationFrame(positionSpotlight); }
+
+$('turnMinimap').addEventListener('mouseover', e => {
+  const dot = e.target.closest('.mdot'); if(!dot) return;
+  const tl = getBranchTimeline(S.activeBranchId), it = tl[Number(dot.dataset.miniIdx)]; if(!it) return;
+  const r = dot.getBoundingClientRect(), pop = $('minimapPop');
+  pop.innerHTML = `<div class="mp-q">${it.starred?`★ ${esc(it.starTitle||'标星')} · `:''}${esc(it.user)}</div><div class="mp-a">${esc(it.ai.replace(/\*\*/g,''))}</div><div class="mp-foot"><span>第 ${it.turnNo} / ${tl.length} 轮</span><span>${esc(it.time)}</span></div>`;
+  pop.classList.add('show');
+  pop.style.left = Math.max(12, r.left - 278) + 'px';
+  pop.style.top = Math.min(window.innerHeight - 130, Math.max(54, r.top - 26)) + 'px';
+});
+$('turnMinimap').addEventListener('mouseleave', () => $('minimapPop').classList.remove('show'));
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if(t.closest('#modalClose') || t === $('modalMask')){ $('modalMask').classList.remove('open'); return; }
+  if(t.closest('#railFiles')){ S.filesOpen=!S.filesOpen; renderFiles(); requestAnimationFrame(positionSpotlight); return; }
+  if(t.closest('#btnToggleTour')){ tourVisible=!tourVisible; renderTopSteps(); positionSpotlight(); return; }
+  if(t.closest('#btnHideCallout')){ tourVisible=false; renderTopSteps(); positionSpotlight(); return; }
+  if(t.closest('#cPrev')){ goStep(stepIdx-1); return; }
+  if(t.closest('#cNext')){ goStep(stepIdx===STEPS.length-1?0:stepIdx+1); return; }
+  const sd = t.closest('[data-step]'); if(sd){ goStep(Number(sd.dataset.step)); return; }
+  const mj = t.closest('[data-mini-jump]'); if(mj){ const el=$('turn-'+mj.dataset.miniJump); if(el){ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),1300); } return; }
+  const ts = t.closest('[data-toggle-star]');
+  if(ts){ const turn=S.branches[S.activeBranchId].turns.find(x=>x.id===ts.dataset.toggleStar); if(turn){ turn.starred=!turn.starred; if(turn.starred && !turn.starTitle) turn.starTitle='重点结论'; renderAll(); toast(turn.starred?'★ 已标星并生成短标题，同步到内层画布与圆点条':'已取消标星'); } return; }
+  if(t.closest('[data-demo-fork]')){ toast('在「自由操作沙盒」中点击 ⑂ 可真实新建分支节点！'); return; }
+  if(t.closest('[data-demo-edit]')){ toast('在「自由操作沙盒」中点 ✎ 改写并分支，可真实改写提问并新建分支！'); return; }
+  if(t.closest('[data-demo-at]')){ toast('在「自由操作沙盒」中可自由 @ 任意分支、标星轮次或文档！'); return; }
+  if(t.closest('#btnDemoIngest')){ S.diskDirtyReq=false; renderAll(); toast('演示：已存为新快照并仅更新当前分支，其他分支仍锁旧版'); return; }
+  if(t.closest('#btnDemoKeep')){ S.diskDirtyReq=false; renderAll(); toast('演示：硬盘文件保留不动，当前分支暂按旧快照继续聊'); return; }
+  if(t.closest('#btnDemoCheckout')){ S.diskDirtyReq=false; renderAll(); toast('演示：已先自动兜底备份当前硬盘改动，再恢复 v1 到硬盘'); return; }
+  const ei = t.closest('[data-enter-inner]');
+  if(ei){ e.stopPropagation(); S.activeBranchId=ei.dataset.enterInner; S.canvasView='inner'; S.activeTabId='canvas'; if(stepIdx===2) stepIdx=3; renderAll(); return; }
+  const sb = t.closest('[data-switch-branch]'); if(sb){ S.activeBranchId=sb.dataset.switchBranch; renderAll(); return; }
+  const od = t.closest('[data-open-doc]');
+  if(od){ const did=od.dataset.openDoc, v=Number(od.dataset.docVer||1), d=DOCS[did], id='doc:'+did; if(!S.tabs.some(x=>x.id===id)) S.tabs.push({id,type:'doc',docId:did,viewVer:v,title:d.title}); else S.tabs.find(x=>x.id===id).viewVer=v; S.activeTabId=id; S.showDiff=false; renderAll(); return; }
+  const ct = t.closest('[data-close-tab]'); if(ct){ e.stopPropagation(); S.tabs=S.tabs.filter(x=>x.id!==ct.dataset.closeTab); if(S.activeTabId===ct.dataset.closeTab) S.activeTabId=S.tabs.at(-1).id; renderAll(); return; }
+  const tb = t.closest('[data-tab]'); if(tb){ S.activeTabId=tb.dataset.tab; renderAll(); return; }
+  const cv = t.closest('[data-cview]'); if(cv){ S.canvasView=cv.dataset.cview; renderCenter(); requestAnimationFrame(positionSpotlight); return; }
+  if(t.closest('#btnToggleDiff')){ S.showDiff=!S.showDiff; renderCenter(); requestAnimationFrame(positionSpotlight); return; }
+  const jt = t.closest('[data-jump-turn]');
+  if(jt){ const [bid,tid]=jt.dataset.jumpTurn.split(':'); S.activeBranchId=bid; tourVisible=false; renderAll(); setTimeout(()=>{ const el=$('turn-'+tid); if(el){ el.scrollIntoView({behavior:'smooth',block:'center'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),1500); } },30); toast(`已跳转到 ${S.branches[bid].code} 原轮次`); return; }
+  const pr = t.closest('[data-preview-draft-ref]');
+  if(pr){ const r=S.composerRefs[Number(pr.dataset.previewDraftRef)]; $('modalTitle').textContent='发送前预览 · @'+r.label; $('modalBody').innerHTML=`<div class="content-box">${esc(r.preview)}</div>`; $('modalMask').classList.add('open'); return; }
+  if(t.closest('#btnSendDemo')){ if(stepIdx===6){ goStep(7); toast('已按 3 项 @ 引用完成跨分支综合并落盘最终文档！'); } else toast('在右上角「自由操作沙盒」中可自由发送自定义消息'); return; }
+});
+document.addEventListener('dblclick', e => { const dbl=e.target.closest('[data-dbl-enter]'); if(dbl){ S.activeBranchId=dbl.dataset.dblEnter; S.canvasView='inner'; S.activeTabId='canvas'; if(stepIdx===2) stepIdx=3; renderAll(); } });
+document.addEventListener('keydown', e => { if(document.activeElement?.tagName==='TEXTAREA') return; if(e.key==='ArrowRight'){ e.preventDefault(); goStep(stepIdx+1); } if(e.key==='ArrowLeft'){ e.preventDefault(); goStep(stepIdx-1); } });
+window.addEventListener('resize', () => requestAnimationFrame(positionSpotlight));
+
+renderAll();
+</script>
+</body>
+</html>
