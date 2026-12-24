@@ -1,92 +1,123 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, readFile, writeFile, unlink, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { apply } from '../lib/index.js';
 
-test('AI tool mutates the same project store through the owning Session', async () => {
-  const directory = await mkdtemp(join(fileURLToPath(new URL('../', import.meta.url)), '.host-tool-test-'));
+test('AI tracespace_workspace tool supports search, summary/star updates, real disk doc write, and fork proposal', async () => {
+  const directory = await mkdtemp(join(fileURLToPath(new URL('../', import.meta.url)), '.host-tool-v3-'));
   const ctx = new Context();
   let tool;
   let contextProvider;
   const session = { id: 'session-test', header: { cwd: directory } };
-  ctx.provide('sessions', { get: (id) => id === 'session-test' ? session : undefined });
+  ctx.provide('sessions', { get: (id) => (id === 'session-test' ? session : undefined) });
   ctx.provide('sessionPersistence', { stat: async () => undefined });
   ctx.provide('systemPrompt', { context: (provider) => { contextProvider = provider; return () => {}; } });
-  ctx.provide('tools', { register: (definition) => { tool = definition; return () => {}; }, get: (name) => name === 'read' ? { presentResult: () => ({ card: 'read', path: 'report.md', lines: [] }) } : tool });
+  ctx.provide('tools', {
+    register: (definition) => { tool = definition; return () => {}; },
+    get: (name) => (name === 'read' ? { presentResult: () => ({ card: 'read', path: 'notes.md', lines: [] }) } : tool),
+  });
   ctx.provide('typert', { register: () => () => {} });
   const fiber = ctx.plugin({ name: 'tracespace-test', apply });
-  let saved = false;
+
   try {
     await fiber;
     assert.equal(tool.name, 'tracespace_workspace');
     const exec = { agent: { session: { id: 'session-test' } }, signal: new AbortController().signal };
-    const initial = JSON.parse(await tool.execute({ action: 'read' }, exec));
-    const created = JSON.parse(await tool.execute({ action: 'command', revision: initial.project.revision, command: JSON.stringify({ type: 'plan.create', title: 'AI 创建的方案' }) }, exec));
-    saved = true;
-    const planId = created.project.plans[0].id;
-    const updated = JSON.parse(await tool.execute({ action: 'command', revision: created.project.revision, command: JSON.stringify({ type: 'block.create', planId, role: 'instruction', title: '要求', content: '保留材料来源' }) }, exec));
-    assert.equal(updated.project.blocks[0].versions[0].author, 'ai');
-    const disk = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'));
-    assert.deepEqual(disk, updated.project);
-    await assert.rejects(tool.execute({ action: 'read' }, { signal: exec.signal }), /所属会话/);
-    await assert.rejects(tool.execute({ action: 'command', revision: 0, command: JSON.stringify({ type: 'plan.create', title: '过期操作' }) }, exec), /已变化/);
-    await writeFile(join(directory, 'report.md'), '# Original\n');
-    let imported = JSON.parse(await tool.execute({ action: 'import', revision: updated.project.revision, planId, paths: ['report.md'], role: 'target' }, exec));
-    const fileId = imported.project.blocks.at(-1).id;
-    assert.equal(imported.project.plans[0].members.at(-1).role, 'target');
-    await writeFile(join(directory, 'report.md'), '# Revised\n');
-    imported = JSON.parse(await tool.execute({ action: 'import', revision: imported.project.revision, planId, paths: ['report.md'], role: 'result' }, exec));
-    assert.equal(imported.project.blocks.filter((block) => block.id === fileId).length, 1);
-    assert.equal(imported.project.blocks.at(-1).versions.length, 2);
-    assert.equal(imported.project.plans[0].members.at(-1).role, 'result');
-    const command = async (value) => { imported = JSON.parse(await tool.execute({ action: 'command', revision: imported.project.revision, command: JSON.stringify(value) }, exec)); return imported.project; };
-    await command({ type: 'relation.add', planId, source: updated.project.blocks[0].id, target: fileId, label: '依赖', description: '依据报告' });
-    const relationId = imported.project.plans[0].relations[0].id;
-    await command({ type: 'relation.update', planId, relationId, label: '验收依据', description: '核对报告依据' });
-    assert.equal(imported.project.plans[0].relations[0].label, '验收依据');
-    assert.equal(imported.project.plans[0].relations[0].description, '核对报告依据');
-    await command({ type: 'relation.remove', planId, relationId });
-    assert.equal(imported.project.plans[0].relations.length, 0);
-    await command({ type: 'category.create', title: '需求' });
-    const categoryId = imported.project.categories[0].id;
-    await command({ type: 'category.rename', categoryId, title: '需求分析' });
-    await command({ type: 'member.classify', planId, blockId: updated.project.blocks[0].id, role: 'instruction', categoryId });
-    assert.equal(imported.project.plans[0].members[0].role, 'instruction');
-    assert.equal(imported.project.categories[0].title, '需求分析');
-    await command({ type: 'plan.create', title: '复用方案' });
-    const otherId = imported.project.plans[1].id;
-    const versionId = imported.project.blocks.find((item) => item.id === fileId).versions[0].id;
-    await command({ type: 'member.set', planId: otherId, blockId: fileId, versionId });
-    assert.equal(imported.project.plans[1].members[0].versionId, versionId);
-    await command({ type: 'block.copy', planId: otherId, blockId: fileId, versionId, replace: true });
-    const copy = imported.project.blocks.at(-1);
-    assert.deepEqual(copy.origin, { blockId: fileId, versionId });
-    assert.equal(copy.versions[0].author, 'ai');
-    assert.equal(imported.project.plans[1].members[0].blockId, copy.id);
-    assert.notEqual(imported.project.plans[0].members.find((item) => item.blockId === fileId).versionId, versionId);
-    await command({ type: 'plan.fork', planId: otherId, title: '自然语言派生' });
-    assert.equal(imported.project.plans[2].parent.planId, otherId);
-    assert.deepEqual(JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')), imported.project);
-    await ctx.get('tracespace').exchange(JSON.stringify({ sessionId: 'session-test', action: 'bind', planId }));
-    const message = { id: 'user-message', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '直接检查项目' }] };
-    const decision = await ctx.waterfall('agent/pre-step', { agent: { session }, messages: [message], turn: 1, step: 1, signal: exec.signal, modelSelection: { provider: 'test', model: 'test' } }, async () => ({ kind: 'enter', messages: [message] }));
-    assert.equal(decision.kind, 'enter');
-    const recorded = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'));
-    assert.equal(recorded.sessions[0].messages[0].text, '直接检查项目');
-    assert.equal(recorded.sessions[0].turns.length, 1);
-    assert.match(contextProvider.text({ agent: { session } }), /直接处理用户任务/);
-    await ctx.parallel('tools/result', { ...exec, agent: { session }, name: 'read', callId: 'read-report', arguments: {} }, { isError: false, value: {}, content: [] });
-    await ctx.serial('agent/turn-stopping', { agent: { session }, turn: 1, signal: exec.signal });
-    const accessed = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'));
-    assert.deepEqual(accessed.sessions[0].accesses[0].paths, ['report.md']);
-    assert.equal(accessed.sessions[0].accesses[0].kind, 'read');
+
+    // Create branch via host service
+    const svc = ctx.get('tracespace');
+    const initial = JSON.parse(await svc.exchange(JSON.stringify({ sessionId: 'session-test', action: 'read' })));
+    const created = JSON.parse(
+      await svc.exchange(
+        JSON.stringify({
+          sessionId: 'session-test',
+          action: 'command',
+          revision: initial.project.revision,
+          command: { type: 'branch.create', sessionId: 'session-test', title: '主线探索' },
+        }),
+      ),
+    );
+    const branchId = created.project.branches[0].id;
+
+    // AI writes a real document to disk
+    const written = JSON.parse(
+      await tool.execute(
+        { action: 'write_or_update_doc', path: 'docs/arch.md', content: '# 架构方案 v1\n采用三栏布局\n', note: 'AI 初稿' },
+        exec,
+      ),
+    );
+    assert.equal(written.ok, true);
+    assert.equal(written.version, 1);
+    assert.equal(await readFile(join(directory, 'docs/arch.md'), 'utf8'), '# 架构方案 v1\n采用三栏布局\n');
+
+    // AI updates same document to v2
+    const updated = JSON.parse(
+      await tool.execute(
+        { action: 'write_or_update_doc', path: 'docs/arch.md', content: '# 架构方案 v2\n采用三栏布局 + L1 快照隔离\n', note: '补充 L1' },
+        exec,
+      ),
+    );
+    assert.equal(updated.version, 2);
+
+    // AI diffs v1 vs v2
+    const diffText = await tool.execute({ action: 'diff_doc_versions', path: 'docs/arch.md', fromVersion: 1, toVersion: 2 }, exec);
+    assert.match(diffText, /L1 快照隔离/);
+
+    // AI updates summary, star title, and proposes a fork
+    await tool.execute({ action: 'update_branch_summary', summary: '已完成三栏与 L1 架构定稿', status: 'adopted' }, exec);
+    await tool.execute({ action: 'update_star_title', turn: 1, starTitle: '确定 L1 零冲突隔离' }, exec);
+    await tool.execute({ action: 'propose_branch_fork', turn: 1, suggestedTitle: '并发压测验证', reason: '适合独立开分支压测' }, exec);
+
+    // Cross-branch search finds star and doc
+    const searchRes = JSON.parse(await tool.execute({ action: 'search_branches', query: '零冲突' }, exec));
+    assert.ok(searchRes.total >= 1);
+
+    // Inspect lineage
+    const lineage = JSON.parse(await tool.execute({ action: 'inspect_lineage', path: 'docs/arch.md' }, exec));
+    assert.equal(lineage.versions.length, 2);
+    assert.equal(lineage.usedByBranches[0].branchId, branchId);
+
+    // Verify systemPrompt context & pre-step + tools/result hook
+    await writeFile(join(directory, 'notes.md'), '# 外部笔记\n');
+    const message = { id: 'm1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续细化方案' }] };
+    await ctx.waterfall(
+      'agent/pre-step',
+      { agent: { session }, messages: [message], turn: 2, step: 1, signal: exec.signal, modelSelection: { provider: 'test', model: 'test' } },
+      async () => ({ kind: 'enter', messages: [message] }),
+    );
+    const revAfterStep1 = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')).revision;
+    await ctx.waterfall(
+      'agent/pre-step',
+      { agent: { session }, messages: [message], turn: 2, step: 2, signal: exec.signal, modelSelection: { provider: 'test', model: 'test' } },
+      async () => ({ kind: 'enter', messages: [message] }),
+    );
+    const revAfterStep2 = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')).revision;
+    assert.equal(revAfterStep2, revAfterStep1, 'unchanged pre-step should not bump revision');
+
+    assert.match(contextProvider.text({ agent: { session } }), /TraceSpace/);
+    await ctx.parallel('tools/result', { ...exec, agent: { session }, name: 'read', callId: 'c1', arguments: {} }, { isError: false, value: {}, content: [] });
+    await new Promise((r) => setTimeout(r, 80));
+
+    // AI can detach and re-attach a doc without stale revision failures
+    const detached = JSON.parse(await tool.execute({ action: 'detach_doc', path: 'notes.md' }, exec));
+    assert.equal(detached.ok, true);
+    const afterDetach = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'));
+    const notesDoc = afterDetach.documents.find((d) => d.path === 'notes.md');
+    assert.ok(notesDoc, 'snapshot must remain after detach');
+    assert.equal(afterDetach.branches[0].docLocks[notesDoc.id], undefined);
+
+    const reattached = JSON.parse(await tool.execute({ action: 'attach_doc', path: 'notes.md' }, exec));
+    assert.equal(reattached.ok, true);
+    assert.equal(reattached.lockedVersion, 1);
+
+    const finalDisk = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'));
+    assert.ok(finalDisk.documents.some((d) => d.path === 'notes.md'));
+    assert.equal(finalDisk.branches[0].forkProposals.length, 1);
   } finally {
     await fiber.dispose();
-    await unlink(join(directory, 'report.md')).catch((cause) => { if (cause.code !== 'ENOENT') throw cause; });
-    if (saved) { await unlink(join(directory, '.tracespace', 'workspace.json')); await rmdir(join(directory, '.tracespace')); }
-    await rmdir(directory);
+    await rm(directory, { recursive: true, force: true });
   }
 });

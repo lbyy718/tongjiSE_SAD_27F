@@ -1,28 +1,60 @@
-import { applyCommand, MEMBER_ROLES, type Command, type MemberRole } from '../domain';
+import { randomUUID } from 'node:crypto';
+import { applyCommand, type Command } from '../domain';
 import { importFile, updateProject } from '../project-store';
 
-export async function importProjectFiles(cwd: string, planId: string, paths: string[], revision: number, author: 'user' | 'ai', purpose: MemberRole = 'reference') {
-  const snapshots = await Promise.all(paths.map((path) => importFile(cwd, path)));
-  if (!MEMBER_ROLES.includes(purpose)) throw new Error('导入用途无效。');
+export async function importProjectFiles(
+  cwd: string,
+  branchId: string,
+  paths: string[],
+  revision: number,
+  author: 'user' | 'ai',
+) {
+  const snapshots = await Promise.all(paths.map((filePath) => importFile(cwd, filePath)));
   return updateProject(cwd, (current) => {
     if (current.revision !== revision) throw new Error('工作空间已变化，请刷新后重试。');
     let next = current;
-    const act = (command: Command) => { next = applyCommand(next, command, next.revision, author); };
+    const act = (command: Command) => {
+      next = applyCommand(next, command, next.revision, author, randomUUID);
+    };
     for (const snapshot of snapshots) {
-      const plan = next.plans.find((item) => item.id === planId);
-      if (!plan) throw new Error('方案不存在。');
-      const block = next.blocks.find((item) => !item.origin && item.versions.at(-1)?.path === snapshot.path);
-      let blockId: string;
-      if (block) {
-        blockId = block.id;
-        if (!plan.members.some((item) => item.blockId === blockId)) act({ type: 'member.set', planId, blockId, versionId: block.versions.at(-1)!.id });
-        const selected = next.plans.find((item) => item.id === planId)!.members.find((item) => item.blockId === blockId)!;
-        if (block.versions.find((item) => item.id === selected.versionId)?.content !== snapshot.content) act({ type: 'block.save', planId, blockId, ...snapshot });
+      if (!next.branches.some((item) => item.id === branchId)) throw new Error('目标分支不存在。');
+      const existing = next.documents.find((doc) => doc.path === snapshot.path);
+      if (existing) {
+        const latest = existing.versions.at(-1)!;
+        if (latest.sha256 !== snapshot.sha256) {
+          act({
+            type: 'doc.saveVersion',
+            docId: existing.id,
+            content: snapshot.content,
+            sha256: snapshot.sha256,
+            branchId,
+            updateBranchLock: true,
+            originKind: author,
+            action: 'import',
+            note: '重新导入更新后的磁盘文件',
+          });
+        } else {
+          act({
+            type: 'branch.attachDoc',
+            branchId,
+            docId: existing.id,
+            versionNumber: latest.number,
+            kind: 'attach',
+          });
+        }
       } else {
-        act({ type: 'block.create', planId, role: purpose, ...snapshot });
-        blockId = next.blocks.at(-1)!.id;
+        act({
+          type: 'doc.create',
+          path: snapshot.path,
+          title: snapshot.title,
+          content: snapshot.content,
+          sha256: snapshot.sha256,
+          branchId,
+          aiGenerated: false,
+          originKind: author,
+          action: 'import',
+        });
       }
-      act({ type: 'member.classify', planId, blockId, role: purpose, categoryId: plan.members.find((item) => item.blockId === blockId)?.categoryId });
     }
     return next;
   });

@@ -1,259 +1,1507 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { RunConversation, statusLabel } from './Conversation';
-import { FileBrowser, type FilePreview } from './FileBrowser';
-import { ProjectCanvas } from './ProjectCanvas';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  branchStatusLabel,
+  type Branch,
+  type DocumentRecord,
+  type ForkProposal,
+  type StarredTurn,
+} from '../domain';
 import type { ProjectApi } from '../project-api';
-import { CategorySettings } from './CategorySettings';
-import { RenderedFile } from './RenderedFile';
-import { useProject } from './useProject';
-
-import { ResizablePanels } from './ResizablePanels';
+import { RunConversation, statusLabel } from './Conversation';
+import { FileBrowser, type SearchJumpTarget, type SidePanelTab } from './FileBrowser';
 import type { HostSessions, HostWorkspace, MainSeatProps, WorkspaceFiles, WorkspaceSource } from './host-contract';
-import type { RunController } from './run-controller';
-import { EMPTY_DRAFT, FIELD_LIMIT, formatContext, observeSession, registerStartedConversations, type Draft, type SessionStatus, type Version, type Workspace, type WorkspaceRepo } from './workspace';
+import { RenderedFile } from './RenderedFile';
+import { ResizablePanels } from './ResizablePanels';
+import { runtimeBus } from './runtime-bus';
+import { useProject } from './useProject';
+import { CompareTabView } from './workspace/CompareTabView';
+import { DocumentTabView } from './workspace/DocumentTabView';
+import { InnerBranchCanvas } from './workspace/InnerBranchCanvas';
+import { OuterBranchCanvas } from './workspace/OuterBranchCanvas';
+import type { SessionStatus, WorkspaceRepo } from './workspace';
 import styles from './styles.css?inline';
-import brandIcon from './assets/tracespace-icon.png';
 
-interface HostProps { sessions: HostSessions; seat: MainSeatProps; runs: RunController; projectApi?: ProjectApi; workspaces?: WorkspaceSource; files?: WorkspaceFiles; openNative?: (sessionId: string) => void; toggleSidebar?: () => void; returns?: { getRunId(): string | undefined; subscribe(listener: () => void): () => void } }
-const tabs = ['工作空间', '运行记录', '方案比较', '历史与来源', '协作'] as const;
-type Tab = typeof tabs[number];
-const friendly = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
-const date = (value: string) => new Date(value).toLocaleString('zh-CN');
-const DRAFT_KEY = 'dsh-tracespace.draft.v1';
-const NAV_KEY = 'dsh-tracespace.navigation.v1';
-const tabIcons = ['workspace', 'history', 'compare', 'sources', 'team'] as const;
-
-function Icon({ name }: { name: typeof tabIcons[number] | 'settings' | 'collapse' | 'expand' | 'plus' | 'more' | 'info' | 'close' }) {
-  const paths: Record<typeof name, string> = {
-    workspace: 'm3 7 9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4',
-    history: 'M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2',
-    compare: 'M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4',
-    sources: 'M7 3h10v18H7zM10 7h4m-4 5h4m-4 5h4',
-    team: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M13 3a4 4 0 0 1 0 8M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
-    settings: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Zm6 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0',
-    collapse: 'm14 6-6 6 6 6', expand: 'm10 6 6 6-6 6', plus: 'M12 5v14M5 12h14',
-    more: 'M5 12h.01M12 12h.01M19 12h.01', info: 'M12 11v6m0-10h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', close: 'm6 6 12 12M6 18 18 6',
-  };
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+export interface HostBridge {
+  sessions: HostSessions;
+  seat: MainSeatProps;
+  projectApi?: ProjectApi;
+  workspaces?: WorkspaceSource;
+  files?: WorkspaceFiles;
+  returns?: { getSessionId(): string | undefined; subscribe(listener: () => void): () => void };
+  openNative?: (sessionId: string) => void;
+  toggleSidebar?: () => void;
+  renameSession?: (sessionId: string, title: string) => Promise<void>;
+  sendPrompt?: (sessionId: string, text: string) => Promise<void>;
+  scrollToTurn?: (sessionId: string, turn: number, seq?: number) => void;
 }
 
-function navigationExpanded() {
-  try { return window.localStorage.getItem(NAV_KEY) === 'expanded'; } catch { return false; }
-}
+type CenterTab =
+  | { id: 'canvas'; kind: 'canvas'; title: string }
+  | { id: string; kind: 'inner'; branchId: string; title: string }
+  | { id: string; kind: 'doc'; docId: string; title: string; initialMode?: 'read' | 'edit' | 'diff'; fromVer?: number; toVer?: number }
+  | { id: string; kind: 'preview'; path: string; title: string; text: string }
+  | { id: string; kind: 'compare'; branchAId: string; branchBId: string; title: string };
 
-function restoreDraft(fallback: Draft, enabled: boolean): { draft: Draft; workspaceId: string } {
-  if (enabled) {
-    try {
-      const value = JSON.parse(window.localStorage.getItem(DRAFT_KEY) ?? 'null');
-      if (value && (Object.keys(FIELD_LIMIT) as (keyof Draft)[]).every((key) => typeof value.draft?.[key] === 'string' && value.draft[key].length <= FIELD_LIMIT[key])) {
-        return { draft: value.draft, workspaceId: typeof value.workspaceId === 'string' ? value.workspaceId : '' };
-      }
-    } catch { /* Existing saved versions remain available. */ }
-  }
-  return { draft: fallback, workspaceId: '' };
-}
+type PaneId = 'left' | 'right';
 
-export function App({ repo, host }: { repo: WorkspaceRepo; host?: HostProps }) {
-  const [initial] = useState(() => {
-    try { return { data: repo.read(), error: '' }; }
-    catch (error) { return { data: undefined, error: friendly(error) }; }
-  });
-  const [restored] = useState(() => restoreDraft(initial.data?.versions.at(-1) ?? EMPTY_DRAFT, !!host));
-  const [data, setData] = useState<Workspace | undefined>(initial.data);
-  const [draft, setDraft] = useState<Draft>(restored.draft);
-  const [workspaceId, setWorkspaceId] = useState(restored.workspaceId);
+const PINNED_CANVAS_TAB: CenterTab = { id: 'canvas', kind: 'canvas', title: '探索画布' };
+
+export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   const [workspaces, setWorkspaces] = useState<readonly HostWorkspace[]>(() => host?.workspaces?.getSnapshot().items ?? []);
-  const [activeId, setActiveId] = useState(initial.data?.runs.at(-1)?.id);
-  const [tab, setTab] = useState<Tab>('工作空间');
-  const [view, setView] = useState<'canvas' | 'file'>('canvas');
-  const [preview, setPreview] = useState<FilePreview>();
-  const [filesOpen, setFilesOpen] = useState(true);
-  const [settings, setSettings] = useState(false);
-  const [error, setError] = useState(initial.error);
-  const [busy, setBusy] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [navExpanded, setNavExpanded] = useState(navigationExpanded);
-  const [chatPanel, setChatPanel] = useState<'history' | 'details'>();
-  const [draftSessionId, setDraftSessionId] = useState<string>();
-  const [stagedSessionId, setStagedSessionId] = useState<string>();
-  const [sessionState, setSessionState] = useState<{ sessionId: string; status: SessionStatus }>();
-  const starting = useRef(false);
-  const [contextAction, setContextAction] = useState<(() => void)>();
-  const registerContextAction = useCallback((action: (() => void) | undefined) => setContextAction(() => action), []);
-  const selectedWorkspace = workspaces.find((item) => item.workspaceId === workspaceId) ?? workspaces[0];
-  const visibleRuns = data?.runs.filter((run) => run.workspaceId ? run.workspaceId === selectedWorkspace?.workspaceId : !!selectedWorkspace?.sessionIds.includes(run.sessionId)) ?? [];
-  const pendingDraft = data?.conversationDrafts?.find((item) => item.workspaceId === selectedWorkspace?.workspaceId);
-  const activeDraft = pendingDraft?.sessionId === draftSessionId ? pendingDraft : undefined;
-  const active = !activeDraft ? visibleRuns.find((run) => run.id === activeId) : undefined;
-  const conversationId = activeDraft?.sessionId ?? active?.sessionId;
-  const snapshot = data?.versions.find((version) => version.id === active?.versionId);
-  const fileSession = conversationId ?? selectedWorkspace?.sessionIds[0];
-  const objects = useProject(host?.projectApi, fileSession, setError);
-  const objectPlan = objects.plan;
-  const selectedPaths = objectPlan?.members.map((member) => objects.project.blocks.find((block) => block.id === member.blockId)?.versions.find((version) => version.id === member.versionId)?.path).filter((path): path is string => !!path) ?? [];
-  const task = objects.project.sessions?.find((item) => item.sessionId === conversationId);
-  const runId = active?.id;
-  const status = sessionState && sessionState.sessionId === conversationId ? sessionState.status : active?.observations.at(-1)?.status;
-  const isBlank = !!activeDraft || status === 'blank';
-  const observe = useCallback((sessionId: string, value: SessionStatus) => {
-    setSessionState((current) => current?.sessionId === sessionId && current.status === value ? current : { sessionId, status: value });
-    if (!runId) return;
-    try { setData(repo.update((current) => observeSession(current, runId, sessionId, value, new Date().toISOString()))); }
-    catch (cause) { setError(friendly(cause)); }
-  }, [repo, runId]);
+  const [workspaceId, setWorkspaceId] = useState<string>(() => host?.workspaces?.getSnapshot().items[0]?.workspaceId ?? '');
+  const [sideTab, setSideTab] = useState<SidePanelTab>('files');
+  const [sideOpen, setSideOpen] = useState(true);
+  const [leftTabs, setLeftTabs] = useState<CenterTab[]>([PINNED_CANVAS_TAB]);
+  const [leftActiveId, setLeftActiveId] = useState('canvas');
+  const [rightTabs, setRightTabs] = useState<CenterTab[]>([]);
+  const [rightActiveId, setRightActiveId] = useState('');
+  const [focusedPane, setFocusedPane] = useState<PaneId>('left');
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [dragTab, setDragTab] = useState<{ tabId: string; fromPane: PaneId } | undefined>(undefined);
+  const [dropIndicator, setDropIndicator] = useState<{ pane: PaneId; targetId: string; side: 'before' | 'after' } | undefined>(undefined);
+  const [hideArchived, setHideArchived] = useState(false);
+  const [selectedRootIds, setSelectedRootIds] = useState<string[] | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [sessionStatuses, setSessionStatuses] = useState<Record<string, SessionStatus>>({});
+  const [toast, setToast] = useState<{ kind: 'info' | 'error'; text: string } | undefined>(undefined);
+  const [newBranchModal, setNewBranchModal] = useState<{ title: string; summary: string; viewMode: 'solo' | 'all' } | undefined>(undefined);
+  const [rewriteModal, setRewriteModal] = useState<{
+    sessionId: string;
+    branchId: string;
+    messageId: string;
+    originalText: string;
+    prevSeq?: number;
+    turn?: number;
+    draftText: string;
+    newTitle: string;
+  } | undefined>(undefined);
+  const [snapshotModal, setSnapshotModal] = useState<{ branch: Branch; turn: number } | undefined>(undefined);
+  const [newDocModal, setNewDocModal] = useState<{ path: string; content: string } | undefined>(undefined);
+  const [retryKey, setRetryKey] = useState(0);
+
+  const insertTextRef = useRef<((text: string) => boolean) | undefined>(undefined);
+  const splitWrapRef = useRef<HTMLDivElement>(null);
+
+  const notifyInfo = useCallback((text: string) => setToast({ kind: 'info', text }), []);
+  const notifyError = useCallback((text: string) => setToast({ kind: 'error', text }), []);
 
   useEffect(() => {
-    const source = host?.workspaces;
-    if (!source) return;
-    const sync = () => setWorkspaces(source.getSnapshot().items);
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(undefined), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!host?.workspaces) return;
+    const sync = () => {
+      const items = host.workspaces!.getSnapshot().items;
+      setWorkspaces(items);
+      setWorkspaceId((cur) => (items.some((w) => w.workspaceId === cur) ? cur : items[0]?.workspaceId ?? ''));
+    };
     sync();
-    return source.subscribe(sync);
+    return host.workspaces.subscribe(sync);
   }, [host?.workspaces]);
-  useEffect(() => {
-    if (!host || !data) return;
-    try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, workspaceId })); }
-    catch { setError('草稿保存失败，请保存方案版本后再离开页面。'); }
-  }, [draft, workspaceId, !!host, !!data]);
 
-  useEffect(() => {
-    try { window.localStorage.setItem(NAV_KEY, navExpanded ? 'expanded' : 'collapsed'); } catch { /* Keep the current layout. */ }
-  }, [navExpanded]);
-  useEffect(() => {
-    if (conversationId) return;
-    if (pendingDraft) setDraftSessionId(pendingDraft.sessionId);
-    else if (visibleRuns.length) setActiveId(visibleRuns.at(-1)!.id);
-  }, [conversationId, pendingDraft?.sessionId, selectedWorkspace?.workspaceId, visibleRuns.at(-1)?.id]);
-  useEffect(() => {
-    if (!activeDraft || !host?.projectApi) return;
-    let cancelled = false;
-    void host.projectApi.stage(activeDraft.sessionId, activeDraft.planId).then(() => {
-      if (!cancelled) setStagedSessionId(activeDraft.sessionId);
-    }).catch((cause: unknown) => { if (!cancelled) setError(friendly(cause)); });
-    return () => { cancelled = true; };
-  }, [activeDraft?.sessionId, host?.projectApi, retry]);
-  useEffect(() => {
-    if (!data || !objects.ready) return;
-    try {
-      const next = repo.update((current) => registerStartedConversations(current, objects.project));
-      if (next !== data) setData(next);
-      if (draftSessionId && !next.conversationDrafts?.some((item) => item.sessionId === draftSessionId)) {
-        const run = next.runs.find((item) => item.sessionId === draftSessionId);
-        if (run) { setActiveId(run.id); setDraftSessionId(undefined); }
-      }
-    } catch (cause) { setError(friendly(cause)); }
-  }, [objects.project, objects.ready, draftSessionId]);
+  const currentWorkspace = useMemo(
+    () => workspaces.find((w) => w.workspaceId === workspaceId) ?? workspaces[0],
+    [workspaces, workspaceId],
+  );
 
-  async function start() {
-    if (!host || starting.current || busy || objects.busy || !data || !selectedWorkspace || isBlank || (conversationId && !status)) return;
-    starting.current = true; setError(''); setBusy(true);
+  // Pick a live sessionId in this workspace to bootstrap host RPC reads
+  const bootstrapSessionId = currentWorkspace?.sessionIds[0];
+
+  const store = useProject(host?.projectApi, bootstrapSessionId, notifyError);
+  const { project, diskStatuses, location, branchId, setBranchId, branch, busy, saveError, saveErrorText } = store;
+
+  // Handle explicit return from DSH native session header ("在 TraceSpace 中打开")
+  useEffect(() => {
+    if (!host?.returns) return;
+    const handle = () => {
+      const targetSession = host.returns?.getSessionId();
+      if (!targetSession) return;
+      const found = project.branches.find((b) => b.sessionId === targetSession);
+      if (found) setBranchId(found.id);
+    };
+    handle();
+    return host.returns.subscribe(handle);
+  }, [host?.returns, project.branches, setBranchId]);
+
+  const activeSessionId = branch?.sessionId ?? bootstrapSessionId;
+  const fileListSessionId = useMemo(() => {
+    if (branch && currentWorkspace?.sessionIds.includes(branch.sessionId)) return branch.sessionId;
+    return bootstrapSessionId;
+  }, [branch, currentWorkspace, bootstrapSessionId]);
+
+  // Publish live state into runtimeBus so native chat slots and @ inputTriggers stay in sync
+  useEffect(() => {
+    runtimeBus.publish({
+      project,
+      diskStatuses,
+      activeBranchId: branchId,
+      activeSessionId,
+      isTraceSpaceActive: true,
+    });
+  }, [project, diskStatuses, branchId, activeSessionId]);
+
+  useEffect(() => () => runtimeBus.publish({ isTraceSpaceActive: false }), []);
+
+  const observeSession = useCallback((sid: string, st: SessionStatus) => {
+    setSessionStatuses((prev) => (prev[sid] === st ? prev : { ...prev, [sid]: st }));
+  }, []);
+
+  const registerInsertAction = useCallback((fn: ((text: string) => boolean) | undefined) => {
+    insertTextRef.current = fn;
+  }, []);
+
+  const isSplit = rightTabs.length > 0;
+
+  function openOrFocusTab(tab: CenterTab, preferredPane?: PaneId) {
+    if (leftTabs.some((t) => t.id === tab.id)) {
+      setLeftTabs((prev) => prev.map((t) => (t.id === tab.id ? tab : t)));
+      setLeftActiveId(tab.id);
+      setFocusedPane('left');
+      return;
+    }
+    if (rightTabs.some((t) => t.id === tab.id)) {
+      setRightTabs((prev) => prev.map((t) => (t.id === tab.id ? tab : t)));
+      setRightActiveId(tab.id);
+      setFocusedPane('right');
+      return;
+    }
+    const targetPane: PaneId = preferredPane ?? (isSplit ? focusedPane : 'left');
+    if (targetPane === 'right') {
+      setRightTabs((prev) => [...prev, tab]);
+      setRightActiveId(tab.id);
+      setFocusedPane('right');
+    } else {
+      setLeftTabs((prev) => [...prev, tab]);
+      setLeftActiveId(tab.id);
+      setFocusedPane('left');
+    }
+  }
+
+  function focusCanvasTab() {
+    setLeftActiveId('canvas');
+    setFocusedPane('left');
+  }
+
+  function closeTab(pane: PaneId, id: string) {
+    if (id === 'canvas') return;
+    if (pane === 'left') {
+      setLeftTabs((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        if (leftActiveId === id) setLeftActiveId(next.at(-1)?.id ?? 'canvas');
+        return next;
+      });
+    } else {
+      setRightTabs((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        if (next.length === 0) {
+          setRightActiveId('');
+          setFocusedPane('left');
+        } else if (rightActiveId === id) {
+          setRightActiveId(next.at(-1)?.id ?? '');
+        }
+        return next;
+      });
+    }
+  }
+
+  function closeTabEverywhere(id: string) {
+    if (id === 'canvas') return;
+    if (leftTabs.some((t) => t.id === id)) closeTab('left', id);
+    if (rightTabs.some((t) => t.id === id)) closeTab('right', id);
+  }
+
+  function moveOrReorderTab(
+    sourceId: string,
+    fromPane: PaneId,
+    toPane: PaneId,
+    targetId?: string,
+    side: 'before' | 'after' = 'after',
+  ) {
+    if (sourceId === 'canvas') return;
+    if (fromPane === toPane) {
+      if (!targetId || sourceId === targetId) return;
+      const setter = fromPane === 'left' ? setLeftTabs : setRightTabs;
+      const minIdx = fromPane === 'left' ? 1 : 0;
+      setter((prev) => {
+        const fromIdx = prev.findIndex((t) => t.id === sourceId);
+        const targetIdx = prev.findIndex((t) => t.id === targetId);
+        if (fromIdx < minIdx || targetIdx < 0) return prev;
+        const next = [...prev];
+        const [moved] = next.splice(fromIdx, 1);
+        const adjustedTarget = fromIdx < targetIdx ? targetIdx - 1 : targetIdx;
+        const rawInsert = side === 'after' ? adjustedTarget + 1 : adjustedTarget;
+        const insertAt = Math.max(minIdx, Math.min(next.length, rawInsert));
+        next.splice(insertAt, 0, moved);
+        return next;
+      });
+      return;
+    }
+
+    // Cross-pane drag transfer
+    const sourceList = fromPane === 'left' ? leftTabs : rightTabs;
+    const moved = sourceList.find((t) => t.id === sourceId);
+    if (!moved) return;
+
+    const nextSource = sourceList.filter((t) => t.id !== sourceId);
+    const destList = toPane === 'left' ? leftTabs : rightTabs;
+    const minIdx = toPane === 'left' ? 1 : 0;
+    const nextDest = [...destList.filter((t) => t.id !== sourceId)];
+    const targetIdx = targetId ? nextDest.findIndex((t) => t.id === targetId) : -1;
+    const insertAt =
+      targetIdx < 0
+        ? nextDest.length
+        : Math.max(minIdx, Math.min(nextDest.length, side === 'after' ? targetIdx + 1 : targetIdx));
+    nextDest.splice(insertAt, 0, moved);
+
+    if (fromPane === 'left') {
+      setLeftTabs(nextSource);
+      if (leftActiveId === sourceId) setLeftActiveId(nextSource.at(-1)?.id ?? 'canvas');
+      setRightTabs(nextDest);
+      setRightActiveId(moved.id);
+      setFocusedPane('right');
+    } else {
+      setRightTabs(nextSource);
+      if (nextSource.length === 0) setRightActiveId('');
+      else if (rightActiveId === sourceId) setRightActiveId(nextSource.at(-1)?.id ?? '');
+      setLeftTabs(nextDest);
+      setLeftActiveId(moved.id);
+      setFocusedPane('left');
+    }
+  }
+
+  function handleSplitFromLeft() {
+    const active = leftTabs.find((t) => t.id === leftActiveId);
+    if (active && active.id !== 'canvas') {
+      moveOrReorderTab(active.id, 'left', 'right');
+      return;
+    }
+    const candidate = [...leftTabs].reverse().find((t) => t.id !== 'canvas');
+    if (candidate) {
+      moveOrReorderTab(candidate.id, 'left', 'right');
+      return;
+    }
+    if (branch) {
+      openInnerTab(branch.id, 'right');
+      return;
+    }
+    notifyInfo('请先打开一个文档或分支内层后再开启分屏。');
+  }
+
+  function handleMergeSplit() {
+    if (rightTabs.length === 0) return;
+    const activeRight = rightTabs.find((t) => t.id === rightActiveId) ?? rightTabs.at(-1);
+    setLeftTabs((prev) => {
+      const ids = new Set(prev.map((t) => t.id));
+      return [...prev, ...rightTabs.filter((t) => !ids.has(t.id))];
+    });
+    if (activeRight) setLeftActiveId(activeRight.id);
+    setRightTabs([]);
+    setRightActiveId('');
+    setFocusedPane('left');
+  }
+
+  function selectTab(pane: PaneId, tab: CenterTab) {
+    setFocusedPane(pane);
+    if (pane === 'left') setLeftActiveId(tab.id);
+    else setRightActiveId(tab.id);
+    if (tab.kind === 'inner') setBranchId(tab.branchId);
+  }
+
+  function openInnerTab(targetBranchId: string, preferredPane?: PaneId) {
+    const target = project.branches.find((b) => b.id === targetBranchId);
+    if (!target) return;
+    setBranchId(target.id);
+    openOrFocusTab(
+      {
+        id: `inner:${target.id}`,
+        kind: 'inner',
+        branchId: target.id,
+        title: target.title,
+      },
+      preferredPane,
+    );
+  }
+
+  function openDocTab(docId: string, initialMode: 'read' | 'edit' | 'diff' = 'read', fromVer?: number, toVer?: number) {
+    const doc = project.documents.find((d) => d.id === docId);
+    if (!doc) return;
+    openOrFocusTab({
+      id: `doc:${doc.id}`,
+      kind: 'doc',
+      docId: doc.id,
+      title: doc.title,
+      initialMode,
+      fromVer,
+      toVer,
+    });
+  }
+
+  function openNewMainBranchModal() {
+    const rootCount = project.branches.filter((b) => !b.parentId).length;
+    setNewBranchModal({
+      title: `新主题主线 ${rootCount + 1}`,
+      summary: '',
+      viewMode: rootCount > 0 ? 'solo' : 'all',
+    });
+  }
+
+  async function submitNewMainBranch() {
+    if (!newBranchModal) return;
     try {
-      if (host.runs.pending) {
-        const next = await host.runs.start();
-        setData(next.data); setActiveId(next.runId); setError(next.warning);
+      let sid: string;
+      const title = newBranchModal.title.trim() || `探索主线 ${project.branches.length + 1}`;
+      const summary = newBranchModal.summary.trim() || '新建独立探索主线';
+      const viewMode = newBranchModal.viewMode;
+      if (host?.sessions) {
+        if (!currentWorkspace) throw new Error('请先在 DSH 中打开一个工作区。');
+        sid = await host.sessions.create({ workspaceId: currentWorkspace.workspaceId, cwd: currentWorkspace.path });
+        await host.renameSession?.(sid, `[TraceSpace] ${title}`).catch(() => {});
       } else {
-        if (!host.projectApi) throw new Error('工作区业务服务尚未连接。');
-        const blank = [...visibleRuns].reverse().find((item) => item.observations.at(-1)?.status === 'blank');
-        if (blank) { chooseRun(blank.id); return; }
-        const entry = await host.runs.prepare({ workspaceId: selectedWorkspace.workspaceId, cwd: selectedWorkspace.path }, objectPlan?.id);
-        setData(repo.read()); setDraftSessionId(entry.sessionId); setActiveId(undefined); setStagedSessionId(undefined);
+        sid = `preview-session-${Date.now()}`;
       }
-      setChatPanel(undefined); setTab('工作空间');
-    } catch (cause) { setError(friendly(cause)); }
-    finally { starting.current = false; setBusy(false); }
+      const nextProject = await store.execute({
+        type: 'branch.create',
+        sessionId: sid,
+        title,
+        summary,
+      });
+      const created = nextProject.branches.at(-1);
+      setNewBranchModal(undefined);
+      if (created) {
+        setBranchId(created.id);
+        if (viewMode === 'solo') {
+          setSelectedRootIds([created.id]);
+        } else if (selectedRootIds !== null) {
+          setSelectedRootIds([...selectedRootIds, created.id]);
+        }
+      }
+      focusCanvasTab();
+      notifyInfo(viewMode === 'solo' ? `已创建新主线「${title}」并切换至独立主题视图` : `已创建新主线「${title}」`);
+    } catch (cause) {
+      notifyError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
-  function reference(paths: readonly string[]) {
-    void objects.importPaths(paths).then(() => setError('')).catch((cause: unknown) => setError(friendly(cause)));
-  }
-  function removeReferences(paths: readonly string[]) {
-    if (!objectPlan) return;
-    const blockIds = objectPlan.members.filter((member) => {
-      const version = objects.project.blocks.find((block) => block.id === member.blockId)?.versions.find((item) => item.id === member.versionId);
-      return !!version?.path && paths.includes(version.path);
-    }).map((item) => item.blockId);
-    void objects.execute({ type: 'member.remove', planId: objectPlan.id, blockIds }).catch((cause: unknown) => setError(friendly(cause)));
-  }
-  function chooseRun(id: string) {
-    const current = repo.read();
-    const run = current.runs.find((item) => item.id === id);
-    const version = current.versions.find((item) => item.id === run?.versionId);
-    if (!run || !version) return;
-    setData(current); setActiveId(id); setDraftSessionId(undefined); setChatPanel(undefined); setDraft(version); if (version.planId) objects.setPlanId(version.planId); setWorkspaceId(run.workspaceId ?? workspaces.find((item) => item.sessionIds.includes(run.sessionId))?.workspaceId ?? workspaceId); setTab('工作空间');
-  }
-  useEffect(() => {
-    const returns = host?.returns;
-    if (!returns) return;
-    const sync = () => { const id = returns.getRunId(); if (id) chooseRun(id); };
-    sync();
-    return returns.subscribe(sync);
-  }, [host?.returns, workspaces]);
-  const prepared = useCallback(() => {
-    if (!runId) return;
-    try { setData(repo.update((current) => ({ ...current, runs: current.runs.map((run) => run.id === runId ? { ...run, contextPrepared: true } : run) }))); }
-    catch (cause) { setError(friendly(cause)); }
-  }, [repo, runId]);
-  function openVersion(version: Version) {
-    setDraft(version);
-    if (version.planId) objects.setPlanId(version.planId);
-    else setError('这是旧版表单快照，仅在历史中保留；对象方案请在画布中新建，不会把文件路径冒充内容快照。');
-    setTab('工作空间'); setView('canvas');
-  }
-  const versionIndex = (id: string) => (data?.versions.findIndex((version) => version.id === id) ?? -1) + 1;
 
-  return <div className="ts-app" data-testid="tracespace-root">
-    <style>{styles}</style>
-    <header className="ts-header">
-      {host?.toggleSidebar && <button className="ts-icon-button" aria-label="收起或展开 DSH 侧栏" title="收起或展开 DSH 侧栏" onClick={host.toggleSidebar}>☰</button>}
-      <div className="ts-brand"><img className="ts-logo" src={brandIcon} alt="" width={36} height={36} /><div>TraceSpace<small>任务工作空间</small></div></div>
-      <label className="ts-workspace-select"><span>工作区</span><select aria-label="DSH 工作区" value={selectedWorkspace?.workspaceId ?? ''} onChange={(event) => { setWorkspaceId(event.target.value); setPreview(undefined); }}>
-        {!workspaces.length && <option value="">{host ? '等待宿主工作区' : '网页预览'}</option>}
-        {workspaces.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.title}</option>)}
-      </select></label>
-      <div className="ts-header-actions"><span className="ts-save-state" role="status">{objects.busy ? '保存中…' : objects.saveError ? '保存失败' : !objects.ready ? '正在连接…' : host ? '✓ 已保存' : '网页预览'}</span></div>
-    </header>
-    {error && <p className="ts-error ts-banner" role="alert">{error}</p>}
-    <div className={`ts-shell ${navExpanded ? 'ts-nav-expanded' : ''}`}>
-      <nav className="ts-navigation" aria-label="TraceSpace 功能">
-        <div className="ts-nav-heading"><span className="ts-nav-label">导航</span><button className="ts-icon-button" aria-label={navExpanded ? '收起导航' : '展开导航'} title={navExpanded ? '收起导航' : '展开导航'} aria-expanded={navExpanded} onClick={() => setNavExpanded((value) => !value)}><Icon name={navExpanded ? 'collapse' : 'expand'} /></button></div>
-        <div className="ts-nav-items">{tabs.map((item, index) => <button key={item} className={`ts-nav-item ${tab === item && !settings ? 'ts-selected' : ''}`} aria-label={item} title={item} aria-current={tab === item && !settings ? 'page' : undefined} onClick={() => { setTab(item); setSettings(false); }}><Icon name={tabIcons[index]} /><span className="ts-nav-label">{item}</span>{item === '运行记录' && !!data?.runs.length && <span className="ts-nav-count">{data.runs.length}</span>}</button>)}</div>
-        <button className={`ts-nav-item ts-nav-settings ${settings ? 'ts-selected' : ''}`} aria-label="项目设置" title="项目设置" aria-expanded={settings} onClick={() => setSettings((value) => !value)}><Icon name="settings" /><span className="ts-nav-label">项目设置</span></button>
-      </nav>
-      <div className="ts-main-area">
-    {settings && <section className="ts-settings" aria-label="项目设置"><div className="ts-detail-heading"><strong>项目设置</strong><button className="ts-icon-button" aria-label="关闭项目设置" onClick={() => setSettings(false)}><Icon name="close" /></button></div><p>{selectedWorkspace?.path ?? '请在 DSH 中添加工作区。'}</p><p>模型、凭据与工具权限沿用 DSH。方案和运行记录保存在本机。</p><CategorySettings project={objects.project} busy={objects.busy || !objects.ready} onCommand={objects.execute} onError={setError} /><details><summary>技术详情</summary><p>内部数据修订号：{objects.project.revision}</p><p>{objects.location}</p></details></section>}
-    {!data ? <div className="ts-placeholder">本地记录未加载，编辑与开始尝试已停用。</div> : <ResizablePanels
-      files={tab === '工作空间' && filesOpen ? <aside className="ts-files" aria-label="项目文件"><FileBrowser key={selectedWorkspace?.workspaceId ?? 'preview'} files={host?.files} seat={host?.seat} sessionId={fileSession} current={preview?.path} onPreview={(file) => { setPreview(file); setView('file'); }} onReference={reference} references={selectedPaths} onRemove={removeReferences} onCollapse={() => setFilesOpen(false)} /></aside> : undefined}
-      content={<section className="ts-content" aria-label={tab}>
-        {tab === '工作空间' ? <>
-          <div className="ts-content-toolbar"><div className="ts-view-switch">{!filesOpen && <button className="ts-button" onClick={() => setFilesOpen(true)}>显示文件</button>}<button aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}>画布</button><button aria-pressed={view === 'file'} onClick={() => setView('file')}>文件预览</button></div></div>
-          {view === 'canvas' ? <ProjectCanvas project={objects.project} plan={objectPlan} busy={objects.busy || !objects.ready} onCommand={async (command) => { await objects.execute(command); setError(''); }} onPlan={objects.setPlanId} onError={setError} /> : <div className="ts-preview">{preview ? <><div className="ts-preview-heading"><strong title={preview.path}>{preview.path}</strong><button className="ts-button" onClick={() => reference([preview.path])}>加入方案参考</button></div><RenderedFile file={preview} />{!preview.eof && <p className="ts-note">当前预览前 300 行。</p>}</> : <div className="ts-placeholder"><span>▤</span><h2>选择一个文件</h2><p>从左侧浏览项目，点击文本文件查看内容。</p></div>}</div>}
-          <footer className="ts-statusbar"><span>{selectedWorkspace?.title ?? 'DSH 工作区'} · {view === 'canvas' ? '方案编辑' : '只读预览'}</span><span>{objects.location}</span></footer>
-        </> : <div className="ts-page"><span className="ts-eyebrow">TRACESPACE</span><h1>{tab}</h1>
-          {tab === '运行记录' && <><p className="ts-note">选择运行，在右侧继续它对应的原生对话。状态显示最近一次观测。</p>{!data.runs.length ? <div className="ts-placeholder"><span>▷</span><h2>还没有运行</h2><p>先保存方案，再创建会话。创建运行和插入草稿都不会发送消息。</p><button className="ts-button" onClick={() => setTab('工作空间')}>编辑方案</button></div> : <ul className="ts-runs">{[...data.runs].reverse().map((run) => { const version = data.versions.find((item) => item.id === run.versionId); const last = run.observations.at(-1); return <li key={run.id}><button className="ts-run" aria-pressed={activeId === run.id} onClick={() => chooseRun(run.id)}><strong>v{versionIndex(run.versionId)} · {version?.title}</strong><span>{date(run.createdAt)}</span><small>{last ? `${statusLabel[last.status]} · ${date(last.at)}` : '尚未观测'}</small></button></li>; })}</ul>}</>}
-          {tab === '历史与来源' && <><p className="ts-note">对象内容版本与方案组合分别保存。对象编辑和派生在画布完成；下方保留旧版表单／会话输入快照。</p><ul className="ts-history">{objects.project.plans.flatMap((plan) => plan.versions.map((version) => <li key={version.id}><div><strong>{plan.title} · 方案 v{version.number}</strong><p>{version.members.length} 个固定对象版本 · {date(version.savedAt)}</p></div><button className="ts-button" onClick={() => { objects.setPlanId(plan.id); setTab('工作空间'); setView('canvas'); }}>打开当前方案</button></li>))}</ul>{!data.versions.length ? <p>保存方案后，这里会出现版本与运行关联。</p> : <ul className="ts-history">{[...data.versions].reverse().map((version) => <li key={version.id}><div><strong>v{versionIndex(version.id)} · {version.title}</strong><p>{date(version.savedAt)} · {data.runs.filter((run) => run.versionId === version.id).length} 次运行</p></div><button className="ts-button" onClick={() => openVersion(version)}>打开版本</button></li>)}</ul>}</>}
-          {tab === '方案比较' && <div className="ts-placeholder"><span>⇄</span><h2>保留每次尝试，再检查差异</h2><p>当前已有 {data.versions.length} 个方案版本。文件与方案差异比较待实现。</p><button className="ts-button" onClick={() => setTab('历史与来源')}>查看现有版本</button></div>}
-          {tab === '协作' && <div className="ts-placeholder"><span>♧</span><h2>围绕固定方案接续工作</h2><p>团队分享、评论与发布待接入共享服务。</p><p>当前方案与运行记录保存在本机。</p></div>}
-        </div>}
-      </section>}
-      chat={<aside className="ts-chat" aria-label="DSH 原生对话">
-        <div className="ts-chat-heading"><strong>对话</strong><div className="ts-chat-toolbar">
-          <button className="ts-icon-button" aria-label="对话历史" title="对话历史" aria-expanded={chatPanel === 'history'} onClick={() => setChatPanel((value) => value === 'history' ? undefined : 'history')}><Icon name="history" /></button>
-          <span title={isBlank ? '已在新对话中' : '新对话'}><button className="ts-icon-button" aria-label={isBlank ? '已在新对话中' : '新对话'} title={isBlank ? '已在新对话中' : '新对话'} onClick={() => void start()} disabled={!host || busy || objects.busy || !selectedWorkspace || isBlank || (!!conversationId && !status)}><Icon name="plus" /></button></span>
-          <button className="ts-icon-button" aria-label="对话详情与操作" title="对话详情与操作" aria-expanded={chatPanel === 'details'} onClick={() => setChatPanel((value) => value === 'details' ? undefined : 'details')}><Icon name="more" /></button>
-        </div></div>
-        <button className="ts-chat-plan" title="查看对话详情" onClick={() => setChatPanel((value) => value === 'details' ? undefined : 'details')}><span>关联方案：{objects.project.plans.find((item) => item.id === (task?.planId ?? activeDraft?.planId ?? snapshot?.planId))?.title ?? (activeDraft ? '首次发送时创建' : snapshot?.title ?? '尚未关联')}</span><Icon name="info" /></button>
-        {chatPanel && <section className="ts-chat-panel" aria-label={chatPanel === 'history' ? '对话历史' : '对话详情'} onKeyDown={(event) => { if (event.key === 'Escape') setChatPanel(undefined); }}>
-          <div className="ts-detail-heading"><strong>{chatPanel === 'history' ? '对话历史' : '对话详情'}</strong><button className="ts-icon-button" aria-label="关闭对话面板" onClick={() => setChatPanel(undefined)}><Icon name="close" /></button></div>
-          {chatPanel === 'history' ? <>{pendingDraft && <button className="ts-chat-history-item" onClick={() => { setDraftSessionId(pendingDraft.sessionId); setActiveId(undefined); setChatPanel(undefined); }}><strong>新对话</strong><small>待发送 · 保留草稿</small></button>}{!visibleRuns.length && !pendingDraft && <p className="ts-note">当前工作区还没有对话。</p>}{[...visibleRuns].reverse().map((run) => <button className="ts-chat-history-item" key={run.id} aria-pressed={activeId === run.id && !activeDraft} onClick={() => chooseRun(run.id)}><strong>{data.versions.find((item) => item.id === run.versionId)?.title}</strong><small>{date(run.createdAt)} · {run.observations.at(-1) ? statusLabel[run.observations.at(-1)!.status] : '等待连接'}</small></button>)}</> : <>
-            <p className="ts-note">{activeDraft ? '首次发送后保存为一次尝试。' : '每轮请求前保存关联方案，历史轮次保留原输入。'}</p>
-            <p className="ts-note">当前状态：{status ? statusLabel[status] : '等待连接'}</p>
-            {snapshot && <><p>{snapshot.goal}</p>{snapshot.context && <pre>{snapshot.context}</pre>}<button className="ts-button" disabled={!contextAction} onClick={() => { contextAction?.(); setChatPanel(undefined); }}>补充方案上下文到草稿</button></>}
-            {active && <p>{date(active.createdAt)}</p>}
-            {task && <><p>{task.turns.length} 轮固定输入 · {task.events.length} 条宿主事件</p>{!!task.accesses?.length && <details><summary>实际文件访问（{task.accesses.length}）</summary><ul>{task.accesses.map((access) => <li key={access.callId}>{access.kind} · {access.tool}<pre>{access.paths.join('\n')}</pre></li>)}</ul></details>}{task.messages.map((message) => <div key={message.id}><strong>原始要求</strong><pre>{message.text}</pre></div>)}{task.error && <p role="alert" className="ts-error">{task.error}</p>}<details><summary>宿主事件</summary><ul>{task.events.filter((event) => event.tool || event.type === 'turn/end').slice(-12).map((event) => <li key={event.seq}>#{event.seq} · {event.tool ?? `第 ${event.turn} 轮`} · {event.status ?? event.type}</li>)}</ul></details></>}
-            {conversationId && <div className="ts-detail-actions">{host?.openNative && <button className="ts-button" onClick={() => host.openNative?.(conversationId)}>在 DSH 中打开</button>}<button className="ts-button" onClick={() => { setRetry((value) => value + 1); setChatPanel(undefined); }}>重新连接对话</button><details><summary>技术详情</summary><p>会话 ID：{conversationId}</p></details></div>}
-          </>}
-        </section>}
-        {host && conversationId ? activeDraft && stagedSessionId !== conversationId ? <div className="ts-chat-empty"><p>正在准备对话…</p><button className="ts-button" onClick={() => setRetry((value) => value + 1)}>重试连接</button></div> : <RunConversation key={`${conversationId}:${retry}`} sessions={host.sessions} seat={host.seat} sessionId={conversationId} bridge={{ context: snapshot ? formatContext(snapshot) : '', observe, prepare: active?.contextPrepared === false, prepared, registerContextAction }} /> : <div className="ts-chat-empty"><div className="ts-chat-orbit"><img src={brandIcon} alt="" width={62} height={62} /></div><h2>直接描述你的任务</h2><p>新建对话，提出任务或引用画布中的内容。</p><button className="ts-button ts-primary" onClick={() => void start()} disabled={!host || busy || !selectedWorkspace}>{busy ? '准备中…' : '新对话'}</button><small>首次发送后保存为一次尝试。</small>{!host && <p className="ts-note">当前为独立网页预览，请在 DSH 内使用会话。</p>}</div>}
-      </aside>} /> }
+  const handleForkFromTurn = useCallback(
+    async (sourceSessionId: string, turn: number, seq?: number, customTitle?: string) => {
+      const sourceBranch = project.branches.find((b) => b.sessionId === sourceSessionId) ?? branch;
+      if (!sourceBranch) {
+        notifyError('未找到源分支，请先创建或选择分支。');
+        return;
+      }
+      try {
+        const title = customTitle?.trim() || `${sourceBranch.title} · 分支 #${turn}`;
+        let childSessionId: string;
+        if (host?.sessions?.fork) {
+          childSessionId = await host.sessions.fork({
+            sessionId: sourceBranch.sessionId,
+            ...(seq !== undefined ? { atSeq: seq } : {}),
+          });
+          await host.renameSession?.(childSessionId, `[TraceSpace] ${title}`).catch(() => {});
+        } else if (host?.sessions) {
+          if (!currentWorkspace) throw new Error('未找到当前工作区。');
+          childSessionId = await host.sessions.create({ workspaceId: currentWorkspace.workspaceId, cwd: currentWorkspace.path });
+        } else {
+          childSessionId = `preview-fork-${Date.now()}`;
+        }
+        const snap = sourceBranch.turnSnapshots.find((s) => s.turn === turn);
+        const docLocks = snap?.docLocks ?? sourceBranch.docLocks;
+        const nextProject = await store.execute({
+          type: 'branch.create',
+          sessionId: childSessionId,
+          title,
+          summary: `从「${sourceBranch.title}」第 ${turn} 轮分叉继续探索`,
+          parentId: sourceBranch.id,
+          forkTurn: turn,
+          forkAtSeq: seq,
+          forkKind: 'branch',
+          docLocks,
+        });
+        const created = nextProject.branches.at(-1);
+        if (created) setBranchId(created.id);
+        notifyInfo(`已从第 ${turn} 轮分叉出「${title}」`);
+        return created?.id;
+      } catch (cause) {
+        notifyError(cause instanceof Error ? cause.message : String(cause));
+        return undefined;
+      }
+    },
+    [project.branches, branch, host, currentWorkspace, store, setBranchId, notifyInfo, notifyError],
+  );
+
+  async function confirmRewriteAndFork() {
+    if (!rewriteModal) return;
+    const sourceBranch = project.branches.find((b) => b.id === rewriteModal.branchId);
+    if (!sourceBranch) return;
+    const nextPrompt = rewriteModal.draftText.trim();
+    if (!nextPrompt) {
+      notifyError('请输入改写后的新提问内容。');
+      return;
+    }
+    try {
+      const title = rewriteModal.newTitle.trim() || `${sourceBranch.title} · 改写分支`;
+      let childSessionId: string;
+      const isFirstTurn = (rewriteModal.turn ?? 1) <= 1 || rewriteModal.prevSeq === undefined;
+      if (!isFirstTurn && host?.sessions?.fork) {
+        childSessionId = await host.sessions.fork({
+          sessionId: sourceBranch.sessionId,
+          atSeq: rewriteModal.prevSeq,
+        });
+        await host.renameSession?.(childSessionId, `[TraceSpace] ${title}`).catch(() => {});
+      } else if (host?.sessions) {
+        if (!currentWorkspace) throw new Error('未找到当前工作区。');
+        childSessionId = await host.sessions.create({ workspaceId: currentWorkspace.workspaceId, cwd: currentWorkspace.path });
+        await host.renameSession?.(childSessionId, `[TraceSpace] ${title}`).catch(() => {});
+      } else {
+        childSessionId = `preview-rewrite-${Date.now()}`;
+      }
+
+      const priorSnap = rewriteModal.turn && rewriteModal.turn > 1
+        ? sourceBranch.turnSnapshots.find((s) => s.turn === rewriteModal.turn! - 1)
+        : undefined;
+      const docLocks = priorSnap?.docLocks ?? sourceBranch.docLocks;
+
+      const nextProject = await store.execute({
+        type: 'branch.create',
+        sessionId: childSessionId,
+        title,
+        summary: `改写第 ${rewriteModal.turn ?? 1} 轮提问开启新分支`,
+        parentId: sourceBranch.id,
+        forkTurn: rewriteModal.turn ?? 1,
+        forkAtSeq: rewriteModal.prevSeq,
+        forkKind: 'rewrite',
+        docLocks,
+      });
+      const created = nextProject.branches.at(-1);
+      setRewriteModal(undefined);
+      if (created) setBranchId(created.id);
+
+      if (host?.sendPrompt) {
+        await host.sendPrompt(childSessionId, nextPrompt);
+        notifyInfo(`已开启改写分支「${title}」并自动发送新提问`);
+      } else {
+        notifyInfo(`已创建改写分支「${title}」（网页预览模式下未发送真实模型请求）`);
+      }
+    } catch (cause) {
+      notifyError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  function insertMentionIntoComposer(
+    text: string,
+    crossRef?: { targetBranchId: string; kind: 'branch-summary' | 'branch-full' | 'turn' | 'doc-version'; label: string; turn?: number; docId?: string; versionNumber?: number },
+  ) {
+    const ok = insertTextRef.current?.(`${text} `);
+    if (ok) {
+      notifyInfo(`已将引用插入右侧输入框：${text}`);
+    } else if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {});
+      notifyInfo(`已复制引用（可直接粘贴到输入框）：${text}`);
+    }
+    if (crossRef && branch && crossRef.targetBranchId !== branch.id) {
+      void store.execute({ type: 'branch.addCrossRef', branchId: branch.id, ...crossRef }).catch(() => {});
+    }
+  }
+
+  function handleDetachDoc(doc: DocumentRecord) {
+    if (!branch) return;
+    void store
+      .execute({ type: 'branch.detachDoc', branchId: branch.id, docId: doc.id })
+      .then(() => notifyInfo(`已从「${branch.title}」移出 ${doc.title}（硬盘文件与历史快照已保留）`))
+      .catch((err) => notifyError(err instanceof Error ? err.message : String(err)));
+  }
+
+  function handleCiteDoc(doc: DocumentRecord, versionNumber: number) {
+    const label = `@${doc.path}@v${versionNumber}`;
+    insertMentionIntoComposer(label);
+  }
+
+  function handleCiteStar(sourceBranch: Branch, star: StarredTurn) {
+    const label = `@[${sourceBranch.title}#${star.turn}★ ${star.starTitle}]`;
+    insertMentionIntoComposer(label, {
+      targetBranchId: sourceBranch.id,
+      kind: 'turn',
+      turn: star.turn,
+      label: `${sourceBranch.title} #${star.turn} ★ ${star.starTitle}`,
+    });
+  }
+
+  const jumpToBranchTurn = useCallback(
+    (targetBranchId: string, turn: number, seq?: number) => {
+      const target = project.branches.find((b) => b.id === targetBranchId);
+      if (!target) return;
+      setBranchId(target.id);
+      window.setTimeout(() => {
+        host?.scrollToTurn?.(target.sessionId, turn, seq);
+      }, 120);
+    },
+    [project.branches, setBranchId, host],
+  );
+
+  // Register cross-slot action handlers
+  useEffect(() => {
+    runtimeBus.setHandlers({
+      forkFromTurn: (sid, turn, seq) => {
+        void handleForkFromTurn(sid, turn, seq);
+      },
+      requestRewriteAndFork: (sid, messageId, originalText, prevSeq, turn) => {
+        const br = project.branches.find((b) => b.sessionId === sid);
+        if (!br) return;
+        setRewriteModal({
+          sessionId: sid,
+          branchId: br.id,
+          messageId,
+          originalText,
+          prevSeq,
+          turn,
+          draftText: originalText,
+          newTitle: `${br.title} · 改写 #${turn ?? 1}`,
+        });
+      },
+      toggleStar: (sid, turn, seq, messageId, question, answer) => {
+        const br = project.branches.find((b) => b.sessionId === sid);
+        if (!br) return;
+        void store
+          .execute({ type: 'branch.toggleStar', branchId: br.id, turn, seq, messageId, question, answer })
+          .catch((err) => notifyError(err instanceof Error ? err.message : String(err)));
+      },
+      citeTurn: (sid, turn, starTitle, snippet) => {
+        const br = project.branches.find((b) => b.sessionId === sid);
+        if (!br) return;
+        const tag = starTitle ? `@[${br.title}#${turn}★ ${starTitle}]` : `@[${br.title}#${turn}]`;
+        const full = snippet ? `${tag}（${snippet.slice(0, 80)}）` : tag;
+        insertMentionIntoComposer(full);
+      },
+      openTurnSnapshot: (sid, turn) => {
+        const br = project.branches.find((b) => b.sessionId === sid);
+        if (br) setSnapshotModal({ branch: br, turn });
+      },
+      acceptForkProposal: (sid, proposal: ForkProposal) => {
+        void handleForkFromTurn(sid, proposal.turn, proposal.seq, proposal.suggestedTitle).then((createdId) => {
+          const br = project.branches.find((b) => b.sessionId === sid);
+          if (br && createdId) {
+            void store.execute({ type: 'branch.resolveForkProposal', branchId: br.id, proposalId: proposal.id, acceptedBranchId: createdId }).catch(() => {});
+          }
+        });
+      },
+      dismissForkProposal: (sid, proposalId) => {
+        const br = project.branches.find((b) => b.sessionId === sid);
+        if (!br) return;
+        void store.execute({ type: 'branch.resolveForkProposal', branchId: br.id, proposalId, dismissed: true }).catch(() => {});
+      },
+      recordCrossRef: (sid, ref) => {
+        const br = project.branches.find((b) => b.sessionId === sid);
+        if (!br || ref.targetBranchId === br.id) return;
+        void store.execute({ type: 'branch.addCrossRef', branchId: br.id, ...ref }).catch(() => {});
+      },
+      openDocReference: (docId, versionNumber) => {
+        openDocTab(docId, 'read', undefined, versionNumber);
+      },
+      jumpToBranchTurn,
+      scrollSessionToTurn: (sid, turn, seq) => {
+        host?.scrollToTurn?.(sid, turn, seq);
+      },
+    });
+    return () => runtimeBus.clearHandlers();
+  }, [project, branch, handleForkFromTurn, store, jumpToBranchTurn, host, notifyError]);
+
+  function handleToggleCompare(id: string) {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((item) => item !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
+  }
+
+  function handleOpenCompare() {
+    if (compareIds.length !== 2) return;
+    const bA = project.branches.find((b) => b.id === compareIds[0]);
+    const bB = project.branches.find((b) => b.id === compareIds[1]);
+    if (!bA || !bB) return;
+    openOrFocusTab({
+      id: `compare:${bA.id}:${bB.id}`,
+      kind: 'compare',
+      branchAId: bA.id,
+      branchBId: bB.id,
+      title: `对比：${bA.title.slice(0, 8)} vs ${bB.title.slice(0, 8)}`,
+    });
+  }
+
+  function ensureBranchRootVisible(targetBranchId: string) {
+    if (!selectedRootIds) return;
+    const byId = new Map(project.branches.map((b) => [b.id, b]));
+    let cur = byId.get(targetBranchId);
+    const seen = new Set<string>();
+    while (cur?.parentId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      const p = byId.get(cur.parentId);
+      if (!p) break;
+      cur = p;
+    }
+    const rootId = cur?.id;
+    if (rootId && !selectedRootIds.includes(rootId)) {
+      setSelectedRootIds([...selectedRootIds, rootId]);
+    }
+  }
+
+  function handleJumpSearch(target: SearchJumpTarget) {
+    if (target.kind === 'doc' && target.docId) {
+      openDocTab(target.docId, 'read');
+      return;
+    }
+    if (target.branchId) {
+      ensureBranchRootVisible(target.branchId);
+      setBranchId(target.branchId);
+      if (target.kind === 'branch') {
+        openInnerTab(target.branchId);
+      } else if (target.turn) {
+        jumpToBranchTurn(target.branchId, target.turn, target.seq);
+      }
+    }
+  }
+
+  async function handleStarToDoc(star: StarredTurn, sourceBranch?: Branch) {
+    const owner = sourceBranch ?? branch;
+    if (!owner) return;
+    const slug = star.starTitle.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 32) || `turn-${star.turn}`;
+    setNewDocModal({
+      path: `notes/${slug}.md`,
+      content: `# ${star.starTitle}\n\n> 来源：TraceSpace 分支「${owner.title}」第 ${star.turn} 轮标星结论\n\n${star.question ? `## 提问\n${star.question}\n\n` : ''}## 结论正文\n${star.answer || star.starTitle}\n`,
+    });
+  }
+
+  async function submitNewDoc() {
+    if (!newDocModal) return;
+    const cleanPath = newDocModal.path.trim();
+    if (!cleanPath) {
+      notifyError('请填写工作区相对路径，例如 docs/summary.md');
+      return;
+    }
+    try {
+      const next = await store.createDoc({
+        path: cleanPath,
+        content: newDocModal.content,
+        branchId: branch?.id,
+        note: '在 TraceSpace 中新建并落盘',
+      });
+      const created = next.documents.find((d) => d.path === cleanPath.replace(/\\/g, '/'));
+      setNewDocModal(undefined);
+      notifyInfo(`已落盘创建文档：${cleanPath}`);
+      if (created) openDocTab(created.id, 'read');
+    } catch (cause) {
+      notifyError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  const activeSessionStatus = activeSessionId ? sessionStatuses[activeSessionId] : undefined;
+  const parentBranch = branch?.parentId ? project.branches.find((b) => b.id === branch.parentId) : undefined;
+
+  const focusedActiveTab =
+    focusedPane === 'right' && isSplit
+      ? rightTabs.find((t) => t.id === rightActiveId) ?? rightTabs[0]
+      : leftTabs.find((t) => t.id === leftActiveId) ?? PINNED_CANVAS_TAB;
+  const activeDocPath =
+    focusedActiveTab?.kind === 'doc'
+      ? project.documents.find((d) => d.id === focusedActiveTab.docId)?.path
+      : focusedActiveTab?.kind === 'preview'
+        ? focusedActiveTab.path
+        : undefined;
+
+  const sidePanel = sideOpen ? (
+    <aside className="ts-col-side">
+      <FileBrowser
+        activeTab={sideTab}
+        seat={host?.seat}
+        files={host?.files}
+        sessionId={fileListSessionId}
+        currentPath={activeDocPath}
+        project={project}
+        diskStatuses={diskStatuses}
+        activeBranch={branch}
+        location={location}
+        onOpenDoc={(docId) => openDocTab(docId, 'read')}
+        onOpenPreviewFile={(path, text) =>
+          openOrFocusTab({ id: `preview:${path}`, kind: 'preview', path, title: path.split('/').at(-1) || path, text })
+        }
+        onAttachPath={(path) => {
+          if (!branch) {
+            notifyError('请先创建或选择一条对话分支。');
+            return;
+          }
+          void store
+            .importPaths(branch.id, [path])
+            .then(() => notifyInfo(`已挂载 ${path} 到「${branch.title}」`))
+            .catch((err) => notifyError(err instanceof Error ? err.message : String(err)));
+        }}
+        onDetachDoc={handleDetachDoc}
+        onCiteDoc={handleCiteDoc}
+        onCreateDoc={() => setNewDocModal({ path: 'docs/new-note.md', content: '# 新文档\n\n' })}
+        onJumpSearch={handleJumpSearch}
+        onCollapse={() => setSideOpen(false)}
+      />
+    </aside>
+  ) : undefined;
+
+  function renderTabDisplayTitle(tab: CenterTab): string {
+    if (tab.kind === 'inner') {
+      return project.branches.find((b) => b.id === tab.branchId)?.title ?? tab.title;
+    }
+    return tab.title;
+  }
+
+  function renderTabIcon(tab: CenterTab) {
+    if (tab.kind === 'canvas') {
+      return (
+        <svg className="ts-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" />
+        </svg>
+      );
+    }
+    if (tab.kind === 'inner') {
+      return (
+        <svg className="ts-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="6" y1="3" x2="6" y2="15" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="6" cy="18" r="3" />
+          <path d="M18 9a9 9 0 0 1-9 9" />
+        </svg>
+      );
+    }
+    if (tab.kind === 'compare') {
+      return (
+        <svg className="ts-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <line x1="12" y1="4" x2="12" y2="20" />
+        </svg>
+      );
+    }
+    return (
+      <svg className="ts-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="8" y1="13" x2="16" y2="13" />
+        <line x1="8" y1="17" x2="13" y2="17" />
+      </svg>
+    );
+  }
+
+  function renderTabContent(pane: PaneId, tab: CenterTab) {
+    if (tab.kind === 'canvas') {
+      return (
+        <OuterBranchCanvas
+          project={project}
+          activeBranchId={branchId}
+          compareIds={compareIds}
+          hideArchived={hideArchived}
+          selectedRootIds={selectedRootIds}
+          onChangeSelectedRoots={setSelectedRootIds}
+          onToggleHideArchived={() => setHideArchived((v) => !v)}
+          onToggleCompare={handleToggleCompare}
+          onOpenCompare={handleOpenCompare}
+          onSelectBranch={(id) => setBranchId(id)}
+          onEnterBranch={(id) => openInnerTab(id)}
+          onNewMainBranch={openNewMainBranchModal}
+          onUpdateBranch={(id, patch) =>
+            void store.execute({ type: 'branch.update', branchId: id, ...patch }).catch((e) => notifyError(String(e)))
+          }
+          onDeleteBranch={(id) =>
+            void store
+              .execute({ type: 'branch.delete', branchId: id })
+              .then(() => {
+                setCompareIds((prev) => prev.filter((item) => item !== id));
+                closeTabEverywhere(`inner:${id}`);
+                notifyInfo('已删除分支记录（磁盘文件不受影响）');
+              })
+              .catch((e) => notifyError(String(e)))
+          }
+        />
+      );
+    }
+
+    if (tab.kind === 'inner') {
+      const targetBranch = project.branches.find((b) => b.id === tab.branchId);
+      if (!targetBranch) {
+        return <div className="ts-empty-center">该对话分支已被删除。</div>;
+      }
+      return (
+        <InnerBranchCanvas
+          project={project}
+          branch={targetBranch}
+          diskStatuses={diskStatuses}
+          onBackOuter={focusCanvasTab}
+          onOpenDoc={(docId, mode) => openDocTab(docId, mode)}
+          onCiteDoc={handleCiteDoc}
+          onCiteStar={(star) => handleCiteStar(targetBranch, star)}
+          onUpdateBranch={(patch) =>
+            void store.execute({ type: 'branch.update', branchId: targetBranch.id, ...patch }).catch((e) => notifyError(String(e)))
+          }
+          onUpdateStarTitle={(turn, starTitle) =>
+            void store.execute({ type: 'branch.updateStarTitle', branchId: targetBranch.id, turn, starTitle }).catch((e) => notifyError(String(e)))
+          }
+          onToggleStar={(turn) =>
+            void store.execute({ type: 'branch.toggleStar', branchId: targetBranch.id, turn }).catch((e) => notifyError(String(e)))
+          }
+          onJumpToTurn={(turn, seq) => jumpToBranchTurn(targetBranch.id, turn, seq)}
+          onStarToDoc={(star) => void handleStarToDoc(star, targetBranch)}
+          onRemoveCrossRef={(refId) =>
+            void store.execute({ type: 'branch.removeCrossRef', branchId: targetBranch.id, refId }).catch((e) => notifyError(String(e)))
+          }
+          onDetachDoc={(doc) =>
+            void store
+              .execute({ type: 'branch.detachDoc', branchId: targetBranch.id, docId: doc.id })
+              .then(() => notifyInfo(`已从「${targetBranch.title}」移出 ${doc.title}（硬盘文件与历史快照已保留）`))
+              .catch((err) => notifyError(err instanceof Error ? err.message : String(err)))
+          }
+          onCreateDoc={() => {
+            setBranchId(targetBranch.id);
+            setNewDocModal({ path: 'docs/new-note.md', content: '# 新文档\n\n' });
+          }}
+        />
+      );
+    }
+
+    if (tab.kind === 'doc') {
+      const doc = project.documents.find((d) => d.id === tab.docId);
+      if (!doc) return <div className="ts-empty-center">该文档已不在工作空间记录中。</div>;
+      return (
+        <DocumentTabView
+          project={project}
+          doc={doc}
+          diskStatus={diskStatuses.find((s) => s.docId === doc.id)}
+          activeBranch={branch}
+          initialMode={tab.initialMode}
+          initialCompareFrom={tab.fromVer}
+          initialCompareTo={tab.toVer}
+          onSaveEdit={async (params) => {
+            await store.saveDoc(params);
+            notifyInfo(params.writeToDisk ? '已保存新版本快照并同步写盘' : '已仅保存为本分支新版本快照（未改动硬盘）');
+          }}
+          onSyncFromDisk={async (docId, bId) => {
+            await store.syncDiskDoc({ docId, branchId: bId });
+            notifyInfo('已将磁盘最新内容存为新快照并更新本分支锁');
+          }}
+          onRestoreToDisk={async (docId, versionNumber) => {
+            const res = await store.restoreDoc({ docId, versionNumber, branchId: branch?.id });
+            notifyInfo(
+              res.backedUpVersion
+                ? `已自动将原硬盘未存内容备份为 v${res.backedUpVersion}，并将 v${versionNumber} 恢复到硬盘`
+                : `已将 v${versionNumber} 恢复到硬盘`,
+            );
+          }}
+          onLockVersion={(bId, docId, ver) =>
+            void store.execute({ type: 'branch.setDocLock', branchId: bId, docId, versionNumber: ver }).catch((e) => notifyError(String(e)))
+          }
+          onCiteDoc={handleCiteDoc}
+          onSwitchBranch={(bId) => openInnerTab(bId)}
+          onJumpToTurn={(bId, turn) => jumpToBranchTurn(bId, turn)}
+        />
+      );
+    }
+
+    if (tab.kind === 'compare') {
+      const bA = project.branches.find((b) => b.id === tab.branchAId);
+      const bB = project.branches.find((b) => b.id === tab.branchBId);
+      if (!bA || !bB) return <div className="ts-empty-center">对比分支已被删除。</div>;
+      return (
+        <CompareTabView
+          project={project}
+          branchA={bA}
+          branchB={bB}
+          activeBranch={branch}
+          onOpenDocDiff={(docId, fromVer, toVer) => openDocTab(docId, 'diff', fromVer, toVer)}
+          onCiteStarToActive={handleCiteStar}
+          onAttachDocToActive={(docId, ver) => {
+            if (!branch) return;
+            void store
+              .execute({ type: 'branch.attachDoc', branchId: branch.id, docId, versionNumber: ver })
+              .then(() => notifyInfo(`已将 v${ver} 挂载到当前分支`))
+              .catch((e) => notifyError(String(e)));
+          }}
+          onSelectBranch={(bId) => setBranchId(bId)}
+        />
+      );
+    }
+
+    return (
+      <div className="ts-tab-body">
+        <div className="ts-subbar">
+          <div className="ts-subbar-l">
+            <strong>{tab.path}</strong>
+            <span className="ts-muted-sm">只读预览（未挂载到当前分支）</span>
+          </div>
+          {branch && (
+            <button
+              type="button"
+              className="ts-btn-primary"
+              onClick={() =>
+                void store
+                  .importPaths(branch.id, [tab.path])
+                  .then((next) => {
+                    const doc = next.documents.find((d) => d.path === tab.path);
+                    closeTab(pane, tab.id);
+                    if (doc) openDocTab(doc.id, 'read');
+                    notifyInfo(`已将 ${tab.path} 纳入版本管理并挂载到当前分支`);
+                  })
+                  .catch((e) => notifyError(String(e)))
+              }
+            >
+              挂载并纳入版本管理
+            </button>
+          )}
+        </div>
+        <div className="ts-detail-wrap">
+          <RenderedFile file={{ path: tab.path, text: tab.text, eof: true }} />
+        </div>
       </div>
+    );
+  }
+
+  function renderPane(pane: PaneId) {
+    const paneTabs = pane === 'left' ? leftTabs : rightTabs;
+    const paneActiveId = pane === 'left' ? leftActiveId : rightActiveId;
+    const paneActiveTab = paneTabs.find((t) => t.id === paneActiveId) ?? paneTabs[0];
+    if (!paneActiveTab) return null;
+
+    return (
+      <div
+        className={`ts-pane ${isSplit && focusedPane === pane ? 'split-focused' : ''}`}
+        style={isSplit ? { flex: pane === 'left' ? `0 0 ${splitRatio * 100}%` : '1 1 0%' } : { flex: '1 1 0%' }}
+        onMouseDown={() => setFocusedPane(pane)}
+      >
+        <div className="ts-tabbar-wrap">
+          <div
+            className="ts-tabbar"
+            role="tablist"
+            onDragOver={(e) => {
+              if (!dragTab) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+            }}
+            onDrop={(e) => {
+              if (!dragTab || e.target !== e.currentTarget) return;
+              e.preventDefault();
+              const last = paneTabs.at(-1);
+              moveOrReorderTab(dragTab.tabId, dragTab.fromPane, pane, last?.id, 'after');
+              setDragTab(undefined);
+              setDropIndicator(undefined);
+            }}
+          >
+            {paneTabs.map((tab) => {
+              const isPinned = tab.id === 'canvas';
+              const isDragging = dragTab?.tabId === tab.id;
+              const dropClass =
+                dropIndicator?.pane === pane && dropIndicator.targetId === tab.id
+                  ? dropIndicator.side === 'before'
+                    ? 'drop-before'
+                    : 'drop-after'
+                  : '';
+              const displayTitle = renderTabDisplayTitle(tab);
+              return (
+                <div
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={tab.id === paneActiveTab.id}
+                  draggable={!isPinned}
+                  className={`ts-tab ${tab.id === paneActiveTab.id ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${dropClass}`}
+                  onClick={() => selectTab(pane, tab)}
+                  onDragStart={(e) => {
+                    if (isPinned) {
+                      e.preventDefault();
+                      return;
+                    }
+                    setDragTab({ tabId: tab.id, fromPane: pane });
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', tab.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!dragTab || dragTab.tabId === tab.id) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const side: 'before' | 'after' = isPinned
+                      ? 'after'
+                      : e.clientX < rect.left + rect.width / 2
+                        ? 'before'
+                        : 'after';
+                    setDropIndicator((cur) =>
+                      cur?.pane === pane && cur.targetId === tab.id && cur.side === side
+                        ? cur
+                        : { pane, targetId: tab.id, side },
+                    );
+                  }}
+                  onDrop={(e) => {
+                    if (!dragTab) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragTab.tabId !== tab.id) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const side: 'before' | 'after' = isPinned
+                        ? 'after'
+                        : e.clientX < rect.left + rect.width / 2
+                          ? 'before'
+                          : 'after';
+                      moveOrReorderTab(dragTab.tabId, dragTab.fromPane, pane, tab.id, side);
+                    }
+                    setDragTab(undefined);
+                    setDropIndicator(undefined);
+                  }}
+                  onDragEnd={() => {
+                    setDragTab(undefined);
+                    setDropIndicator(undefined);
+                  }}
+                >
+                  <span
+                    className="ts-tab-title"
+                    title={isPinned ? `${displayTitle}（固定首页）` : `${displayTitle}（可拖动排序或跨分屏移动）`}
+                  >
+                    {renderTabIcon(tab)}
+                    <span className="ts-tab-label">{displayTitle}</span>
+                  </span>
+                  {!isPinned && (
+                    <button
+                      type="button"
+                      className="ts-tab-close"
+                      aria-label={`关闭 ${displayTitle}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeTab(pane, tab.id);
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="ts-tabbar-acts">
+            {pane === 'left' ? (
+              <button
+                type="button"
+                className="ts-icon-btn"
+                title={isSplit ? '将当前标签移到右侧分屏' : '开启左右分屏查看'}
+                onClick={handleSplitFromLeft}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <line x1="12" y1="4" x2="12" y2="20" />
+                </svg>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ts-icon-btn"
+                title="关闭右侧分屏并将标签合并回左侧"
+                onClick={handleMergeSplit}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M15 9l-3 3 3 3" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {renderTabContent(pane, paneActiveTab)}
+      </div>
+    );
+  }
+
+  function handleSplitDividerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    const wrap = splitWrapRef.current;
+    if (!wrap) return;
+    e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const rect = wrap.getBoundingClientRect();
+    const onMove = (ev: PointerEvent) => {
+      if (rect.width <= 0) return;
+      const ratio = (ev.clientX - rect.left) / rect.width;
+      setSplitRatio(Math.max(0.25, Math.min(0.75, ratio)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  const centerPanel = (
+    <section className="ts-col-center">
+      <div className="ts-split-wrap" ref={splitWrapRef}>
+        {renderPane('left')}
+        {isSplit && (
+          <>
+            <div
+              className="ts-split-divider"
+              role="separator"
+              aria-orientation="vertical"
+              title="拖动调整左右分屏宽度（双击恢复 50/50）"
+              onPointerDown={handleSplitDividerPointerDown}
+              onDoubleClick={() => setSplitRatio(0.5)}
+            />
+            {renderPane('right')}
+          </>
+        )}
+      </div>
+    </section>
+  );
+
+  const chatPanel = (
+    <section className="ts-col-chat">
+      <div className="ts-chat-head">
+        <div className="ts-chat-head-main">
+          <div className="ts-chat-btitle">
+            <span>{branch ? branch.title : '未选择对话分支'}</span>
+            {branch && <span className={`ts-st-pill st-${branch.status}`}>{branchStatusLabel[branch.status]}</span>}
+          </div>
+          <div className="ts-chat-origin">
+            {parentBranch
+              ? `继承自「${parentBranch.title}」${branch?.forkTurn ? `第 ${branch.forkTurn} 轮` : ''}`
+              : activeSessionStatus
+                ? statusLabel[activeSessionStatus]
+                : '与 DSH Session 1:1 绑定'}
+          </div>
+        </div>
+        <div className="ts-head-acts">
+          {branch && host?.openNative && (
+            <button
+              type="button"
+              className="ts-icon-btn"
+              title="在 DSH 原生会话页打开"
+              onClick={() => host.openNative?.(branch.sessionId)}
+            >
+              ↗
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="ts-chat-body-wrap">
+        {host && branch ? (
+          <RunConversation
+            key={`${branch.sessionId}:${retryKey}`}
+            sessions={host.sessions}
+            seat={host.seat}
+            sessionId={branch.sessionId}
+            bridge={{
+              context: '',
+              observe: observeSession,
+              registerInsertAction,
+            }}
+          />
+        ) : host && !branch ? (
+          <div className="ts-empty-center">
+            <p>还没有绑定到 TraceSpace 的对话分支。</p>
+            <button type="button" className="ts-btn-primary" onClick={openNewMainBranchModal}>
+              + 新建主线对话
+            </button>
+          </div>
+        ) : (
+          <div className="ts-preview-chat">
+            <p className="ts-note">当前为独立网页预览模式（真实对话与 DSH 宿主插槽请在 DSH Desktop 中使用）。</p>
+            {branch?.turnSnapshots.map((snap) => (
+              <div key={snap.turn} className="ts-preview-turn">
+                {snap.question && <div className="ts-preview-q"><strong>Q{snap.turn}:</strong> {snap.question}</div>}
+                {snap.answer && <div className="ts-preview-a"><strong>A{snap.turn}:</strong> {snap.answer}</div>}
+                <div className="ts-preview-acts">
+                  <button type="button" className="ts-mini-btn" onClick={() => void handleForkFromTurn(branch.sessionId, snap.turn)}>⑂ 从这里分支</button>
+                  <button
+                    type="button"
+                    className="ts-mini-btn"
+                    onClick={() => void store.execute({ type: 'branch.toggleStar', branchId: branch.id, turn: snap.turn })}
+                  >
+                    {branch.starredTurns.some((s) => s.turn === snap.turn) ? '★ 已标星' : '☆ 标星'}
+                  </button>
+                  <button type="button" className="ts-mini-btn" onClick={() => setSnapshotModal({ branch, turn: snap.turn })}>📋 快照</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="ts-app">
+      <style>{styles}</style>
+      <header className="ts-topbar">
+        <div className="ts-topbar-l">
+          {host?.toggleSidebar && (
+            <button type="button" className="ts-icon-btn" title="展开/收起 DSH 侧栏" onClick={() => host.toggleSidebar?.()}>☰</button>
+          )}
+          <span className="ts-brand">TraceSpace</span>
+          <span className="ts-sep" />
+          {workspaces.length > 0 ? (
+            <select
+              className="ts-ws-select"
+              aria-label="选择 DSH 工作区"
+              value={workspaceId}
+              onChange={(e) => setWorkspaceId(e.target.value)}
+            >
+              {workspaces.map((ws) => (
+                <option key={ws.workspaceId} value={ws.workspaceId}>{ws.title || ws.path}</option>
+              ))}
+            </select>
+          ) : (
+            <span className="ts-ws-pill">{host ? '未检测到 DSH 工作区' : '网页预览 · 校园自习室预约系统'}</span>
+          )}
+        </div>
+        <div className="ts-topbar-r">
+          {toast && <span className={`ts-toast ${toast.kind}`} role="status">{toast.text}</span>}
+          <span
+            className={`ts-status-dot ${saveError ? 'err' : ''}`}
+            title={saveError ? `保存异常：${saveErrorText}（点右侧刷新可重新同步）` : undefined}
+          >
+            {busy ? '保存中…' : saveError ? '保存异常' : `已同步 · ${project.branches.length} 分支 / ${project.documents.length} 文档`}
+          </span>
+          {host && branch && (
+            <button
+              type="button"
+              className="ts-icon-btn"
+              title="同步工作空间并重连当前会话"
+              onClick={() => {
+                void store.refresh();
+                setRetryKey((k) => k + 1);
+              }}
+            >
+              ↻
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="ts-workspace-shell">
+        <nav className="ts-activity-rail" aria-label="侧板切换">
+          <div className="ts-rail-top">
+            <button
+              type="button"
+              className={`ts-rail-btn ${sideOpen && sideTab === 'files' ? 'active' : ''}`}
+              title="项目文件树"
+              onClick={() => {
+                if (sideOpen && sideTab === 'files') setSideOpen(false);
+                else { setSideTab('files'); setSideOpen(true); }
+              }}
+            >
+              📁
+            </button>
+            <button
+              type="button"
+              className={`ts-rail-btn ${sideOpen && sideTab === 'search' ? 'active' : ''}`}
+              title="跨分支全局检索"
+              onClick={() => {
+                if (sideOpen && sideTab === 'search') setSideOpen(false);
+                else { setSideTab('search'); setSideOpen(true); }
+              }}
+            >
+              🔍
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`ts-rail-btn ${sideOpen && sideTab === 'settings' ? 'active' : ''}`}
+            title="项目设置与 AI 工具权限"
+            onClick={() => {
+              if (sideOpen && sideTab === 'settings') setSideOpen(false);
+              else { setSideTab('settings'); setSideOpen(true); }
+            }}
+          >
+            ⚙
+          </button>
+        </nav>
+
+        <ResizablePanels files={sidePanel} content={centerPanel} chat={chatPanel} />
+      </div>
+
+      {/* Modal 1: Rewrite & Fork */}
+      {rewriteModal && (
+        <div className="ts-modal-backdrop" onClick={() => setRewriteModal(undefined)}>
+          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ts-modal-head">
+              <strong>✎ 改写并新建分支</strong>
+              <button type="button" className="ts-icon-btn" onClick={() => setRewriteModal(undefined)}>×</button>
+            </div>
+            <p className="ts-muted-sm">
+              将继承该提问<strong>之前</strong>的历史上下文与文档版本锁，以新提问自动开启独立分支，原分支完好保留。
+            </p>
+            <label className="ts-field-label">
+              新分支名称
+              <input
+                className="ts-input"
+                value={rewriteModal.newTitle}
+                onChange={(e) => setRewriteModal({ ...rewriteModal, newTitle: e.target.value })}
+              />
+            </label>
+            <label className="ts-field-label">
+              改写后的新提问
+              <textarea
+                className="ts-textarea"
+                rows={5}
+                value={rewriteModal.draftText}
+                onChange={(e) => setRewriteModal({ ...rewriteModal, draftText: e.target.value })}
+              />
+            </label>
+            <div className="ts-modal-foot">
+              <button type="button" className="ts-btn-ghost" onClick={() => setRewriteModal(undefined)}>取消</button>
+              <button type="button" className="ts-btn-primary" onClick={() => void confirmRewriteAndFork()}>
+                创建分支并发送
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Turn Document Snapshot */}
+      {snapshotModal && (
+        <div className="ts-modal-backdrop" onClick={() => setSnapshotModal(undefined)}>
+          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ts-modal-head">
+              <strong>📋 第 {snapshotModal.turn} 轮文档快照 · {snapshotModal.branch.title}</strong>
+              <button type="button" className="ts-icon-btn" onClick={() => setSnapshotModal(undefined)}>×</button>
+            </div>
+            {(() => {
+              const snap = snapshotModal.branch.turnSnapshots.find((s) => s.turn === snapshotModal.turn);
+              const locks = snap?.docLocks ?? snapshotModal.branch.docLocks;
+              const entries = Object.entries(locks);
+              if (entries.length === 0) return <p className="ts-muted-empty">该轮次结束时未锁定任何文档快照。</p>;
+              return (
+                <div className="ts-snap-list">
+                  {entries.map(([docId, verNum]) => {
+                    const doc = project.documents.find((d) => d.id === docId);
+                    if (!doc) return null;
+                    return (
+                      <div key={docId} className="ts-snap-row">
+                        <span><code>{doc.path}</code></span>
+                        <div className="ts-row-acts">
+                          <span className="ts-ver-badge">v{verNum}</span>
+                          <button
+                            type="button"
+                            className="ts-mini-btn"
+                            onClick={() => {
+                              openDocTab(docId, 'read', undefined, verNum);
+                              setSnapshotModal(undefined);
+                            }}
+                          >
+                            打开此版
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 3: Create New Disk Document */}
+      {newDocModal && (
+        <div className="ts-modal-backdrop" onClick={() => setNewDocModal(undefined)}>
+          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ts-modal-head">
+              <strong>+ 新建落盘文档</strong>
+              <button type="button" className="ts-icon-btn" onClick={() => setNewDocModal(undefined)}>×</button>
+            </div>
+            <label className="ts-field-label">
+              工作区相对路径（将真实写入硬盘）
+              <input
+                className="ts-input"
+                value={newDocModal.path}
+                onChange={(e) => setNewDocModal({ ...newDocModal, path: e.target.value })}
+              />
+            </label>
+            <label className="ts-field-label">
+              初始正文
+              <textarea
+                className="ts-textarea"
+                rows={7}
+                value={newDocModal.content}
+                onChange={(e) => setNewDocModal({ ...newDocModal, content: e.target.value })}
+              />
+            </label>
+            <div className="ts-modal-foot">
+              <button type="button" className="ts-btn-ghost" onClick={() => setNewDocModal(undefined)}>取消</button>
+              <button type="button" className="ts-btn-primary" onClick={() => void submitNewDoc()}>
+                创建并写入硬盘
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal 4: Create New Main Branch */}
+      {newBranchModal && (
+        <div className="ts-modal-backdrop" onClick={() => setNewBranchModal(undefined)}>
+          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ts-modal-head">
+              <strong>+ 新建主线主题</strong>
+              <button type="button" className="ts-icon-btn" onClick={() => setNewBranchModal(undefined)}>×</button>
+            </div>
+            <label className="ts-field-label">
+              主题 / 主线名称
+              <input
+                className="ts-input"
+                autoFocus
+                value={newBranchModal.title}
+                onChange={(e) => setNewBranchModal({ ...newBranchModal, title: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submitNewMainBranch();
+                }}
+              />
+            </label>
+            <label className="ts-field-label">
+              一句话目标说明（可选）
+              <input
+                className="ts-input"
+                placeholder="例如：调研并发预约防超卖方案"
+                value={newBranchModal.summary}
+                onChange={(e) => setNewBranchModal({ ...newBranchModal, summary: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submitNewMainBranch();
+                }}
+              />
+            </label>
+            <div className="ts-field-label">
+              <span>创建后的画布显示方式</span>
+              <div className="ts-radio-group">
+                <label className="ts-radio-opt">
+                  <input
+                    type="radio"
+                    name="ts-new-branch-view"
+                    checked={newBranchModal.viewMode === 'solo'}
+                    onChange={() => setNewBranchModal({ ...newBranchModal, viewMode: 'solo' })}
+                  />
+                  <span>仅显示这条新主线（专注新主题，可随时在「主线筛选」切回或复选）</span>
+                </label>
+                <label className="ts-radio-opt">
+                  <input
+                    type="radio"
+                    name="ts-new-branch-view"
+                    checked={newBranchModal.viewMode === 'all'}
+                    onChange={() => setNewBranchModal({ ...newBranchModal, viewMode: 'all' })}
+                  />
+                  <span>叠加在当前画布一起显示</span>
+                </label>
+              </div>
+            </div>
+            <div className="ts-modal-foot">
+              <button type="button" className="ts-btn-ghost" onClick={() => setNewBranchModal(undefined)}>取消</button>
+              <button type="button" className="ts-btn-primary" onClick={() => void submitNewMainBranch()}>
+                创建主线
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
-  </div>;
+  );
 }
