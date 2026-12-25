@@ -19,12 +19,14 @@ export function SessionSeat({
   useSessionStatus,
   useChat,
   useProjection,
+  useInput,
   inputActions,
   renderFactorySlot,
   bridge,
 }: SessionSeatProps) {
   const snapshot = useSession((value) => value);
   const waiting = useSessionStatus((value) => value.get(sessionId)?.pendingInteraction != null);
+  const inputSnapshot = useInput?.((value) => value);
   const unavailable = snapshot.removed || snapshot.openState === 'error';
   const status: SessionStatus = unavailable
     ? 'unavailable'
@@ -42,6 +44,8 @@ export function SessionSeat({
   const [note, setNote] = useState('');
   const inputActionsRef = useRef(inputActions);
   inputActionsRef.current = inputActions;
+  const inputSnapshotRef = useRef(inputSnapshot);
+  inputSnapshotRef.current = inputSnapshot;
 
   useEffect(() => {
     if (unavailable || snapshot.openState === 'open') observe(sessionId, status);
@@ -64,8 +68,68 @@ export function SessionSeat({
           }
         : undefined,
     );
-    return () => bridge.registerInsertAction?.(undefined);
-  }, [bridge.registerInsertAction, unavailable, snapshot.openState]);
+    bridge.registerInsertReferenceAction?.(
+      canInsert
+        ? (item) => {
+            try {
+              const actions = inputActionsRef.current;
+              const cur = inputSnapshotRef.current;
+              if (actions.setDraft && cur && cur.phase === 'plain') {
+                const existingText = cur.draft ?? '';
+                const existingRefs = (cur.occurrences ?? []).map((r) => ({
+                  source: r.source,
+                  ref: r.ref,
+                  offset: r.offset,
+                  length: r.length,
+                  label: r.label,
+                  clipboardText: r.clipboardText,
+                  ...(r.appearance !== undefined ? { appearance: r.appearance } : {}),
+                  ...(r.invalid !== undefined ? { invalid: r.invalid } : {}),
+                }));
+                const needsSpace = existingText.length > 0 && !/\s$/.test(existingText);
+                const prefix = needsSpace ? `${existingText} ` : existingText;
+                const offset = prefix.length;
+                const wire = item.clipboardText;
+                actions.setDraft({
+                  text: `${prefix}${wire} `,
+                  references: [
+                    ...existingRefs,
+                    {
+                      source: 'TraceSpace',
+                      ref: item.ref,
+                      offset,
+                      length: wire.length,
+                      label: item.label,
+                      appearance: item.appearance,
+                      clipboardText: wire,
+                    },
+                  ],
+                  ...(cur.claim?.token ? { command: { token: cur.claim.token } } : {}),
+                });
+                return true;
+              }
+              const ok = actions.insertText(`${item.clipboardText} `, actions.captureInsertion());
+              if (!ok) setNote('当前草稿不可编辑，请稍后重试。');
+              return ok;
+            } catch {
+              try {
+                const actions = inputActionsRef.current;
+                const ok = actions.insertText(`${item.clipboardText} `, actions.captureInsertion());
+                if (!ok) setNote('当前草稿不可编辑，请稍后重试。');
+                return ok;
+              } catch {
+                setNote('未能插入引用，请确认 DSH 输入框处于可编辑状态。');
+                return false;
+              }
+            }
+          }
+        : undefined,
+    );
+    return () => {
+      bridge.registerInsertAction?.(undefined);
+      bridge.registerInsertReferenceAction?.(undefined);
+    };
+  }, [bridge.registerInsertAction, bridge.registerInsertReferenceAction, unavailable, snapshot.openState]);
 
   useEffect(() => {
     if (!note) return;

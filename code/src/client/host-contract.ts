@@ -98,16 +98,49 @@ export type UseChatHook = <T>(select: (snapshot: ChatSnapshot) => T) => T;
 
 export const SESSION_SLOT = 'tracespace.session';
 
+export interface DraftReferenceOccurrence {
+  readonly source: string;
+  readonly ref: string;
+  readonly offset: number;
+  readonly length: number;
+  readonly label: string;
+  readonly clipboardText: string;
+  readonly appearance?: 'file' | 'folder' | 'session';
+  readonly invalid?: boolean;
+}
+
+export interface DraftStructuredInput {
+  readonly text: string;
+  readonly references: readonly DraftReferenceOccurrence[];
+  readonly command?: { readonly token: string };
+}
+
+export interface ComposerReferenceInsert {
+  readonly ref: string;
+  readonly label: string;
+  readonly appearance: 'file' | 'session';
+  readonly clipboardText: string;
+}
+
+export interface SessionInputSnapshot {
+  readonly draft: string;
+  readonly attachmentIds: readonly string[];
+  readonly phase: string;
+  readonly claim?: { readonly token: string };
+  readonly occurrences?: readonly DraftReferenceOccurrence[];
+}
+
 export interface SessionSeatProps {
   sessionId: string;
   useSession: <T>(select: (snapshot: SessionSnapshot) => T) => T;
   useSessionStatus: <T>(select: (snapshot: ReadonlyMap<string, SessionStatus>) => T) => T;
   useChat?: UseChatHook;
   useProjection?: (key: string) => unknown;
-  useInput?: <T>(select: (snapshot: { draft: string; attachmentIds: readonly string[]; phase: string }) => T) => T;
+  useInput?: <T>(select: (snapshot: SessionInputSnapshot) => T) => T;
   inputActions: {
     captureInsertion(): { start: number; end: number; draftRev: number };
     insertText(text: string, span: ReturnType<SessionSeatProps['inputActions']['captureInsertion']>): boolean;
+    setDraft?(draft: string | DraftStructuredInput): void;
   };
   renderFactorySlot(
     name: 'conversation.content',
@@ -121,6 +154,7 @@ export interface SessionSeatProps {
     prepared?: () => void;
     registerContextAction?: (action: (() => void) | undefined) => void;
     registerInsertAction?: (action: ((text: string) => boolean) | undefined) => void;
+    registerInsertReferenceAction?: (action: ((item: ComposerReferenceInsert) => boolean) | undefined) => void;
   };
 }
 

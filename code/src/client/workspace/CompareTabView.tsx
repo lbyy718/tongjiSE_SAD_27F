@@ -182,28 +182,38 @@ export function CompareTabView({
                   <p className="ts-muted-empty">暂无新增或原地迭代文档。</p>
                 ) : (
                   <div className="ts-cmp-star-list">
-                    {items.map((item) => (
-                      <div key={item.doc.id} className="ts-dcard out">
-                        <div className="ts-dcard-top">
-                          <span className="ts-dcard-title">{item.doc.path}</span>
-                          <span className="ts-ver-badge v2">{item.tag}</span>
-                        </div>
-                        {activeBranch && (
-                          <div className="ts-dcard-foot">
-                            <span>{br.id === activeBranch.id ? '已在当前分支' : '可跨分支引入'}</span>
-                            {br.id !== activeBranch.id && (
-                              <button
-                                type="button"
-                                className="ts-mini-btn"
-                                onClick={() => onAttachDocToActive(item.doc.id, item.ver)}
-                              >
-                                挂载 v{item.ver} 到当前分支
-                              </button>
-                            )}
+                    {items.map((item) => {
+                      const activeLockedVer = activeBranch?.docLocks[item.doc.id];
+                      const alreadySame = Boolean(activeBranch && (br.id === activeBranch.id || activeLockedVer === item.ver));
+                      return (
+                        <div key={item.doc.id} className="ts-dcard out">
+                          <div className="ts-dcard-top">
+                            <span className="ts-dcard-title">{item.doc.path}</span>
+                            <span className="ts-ver-badge v2">{item.tag}</span>
                           </div>
-                        )}
-                      </div>
-                    ))}
+                          {activeBranch && (
+                            <div className="ts-dcard-foot">
+                              <span>
+                                {alreadySame
+                                  ? `当前分支已锁 v${item.ver}`
+                                  : activeLockedVer !== undefined
+                                    ? `当前分支锁 v${activeLockedVer}`
+                                    : '可跨分支引入'}
+                              </span>
+                              {!alreadySame && (
+                                <button
+                                  type="button"
+                                  className="ts-mini-btn"
+                                  onClick={() => onAttachDocToActive(item.doc.id, item.ver)}
+                                >
+                                  {activeLockedVer !== undefined ? `切换为 v${item.ver}` : `挂载 v${item.ver} 到当前分支`}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

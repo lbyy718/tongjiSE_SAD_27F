@@ -753,6 +753,16 @@
   min-width: 0;
 }
 
+.ts-tabbar-pinned {
+  flex: none;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 6px 0 8px;
+  background: #ffffff;
+  border-right: 1px solid #e6ece9;
+}
+
 .ts-tabbar {
   flex: 1;
   min-width: 0;
@@ -762,6 +772,11 @@
   gap: 4px;
   padding: 0 8px;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ts-tabbar::-webkit-scrollbar {
+  display: none;
 }
 
 .ts-tabbar-acts {
@@ -815,15 +830,7 @@
 }
 
 .ts-tab.pinned {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  background: #ffffff;
-  box-shadow: 4px 0 6px -4px rgba(15, 23, 42, 0.14);
-}
-
-.ts-tab.pinned.active {
-  background: #f0f4f3;
+  flex: none;
 }
 
 .ts-tab-ico {
@@ -1645,6 +1652,7 @@
 }
 
 .ts-detail-head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1661,6 +1669,7 @@
 }
 
 .ts-sync-banner {
+  flex: none;
   border-radius: 10px;
   padding: 10px 13px;
   display: flex;
@@ -1684,6 +1693,7 @@
 }
 
 .ts-lineage-box {
+  flex: none;
   background: var(--ts-surface);
   border: 1px solid var(--ts-border);
   border-radius: 10px;
@@ -1766,31 +1776,67 @@
 }
 
 .ts-edit-panel {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.ts-editor-area {
-  width: 100%;
-  min-height: 280px;
-  padding: 13px;
-  border: 1.5px solid var(--ts-primary);
-  border-radius: 10px;
-  font-family: var(--ts-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  resize: vertical;
-}
-
-.ts-edit-foot {
+.ts-edit-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--ts-surface);
+  border: 1px solid var(--ts-border);
+  border-radius: 9px;
+}
+
+.ts-edit-note {
+  flex: 1 1 200px;
+  min-width: 0;
+  width: auto;
+  background: var(--ts-bg);
+}
+
+.ts-edit-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+
+.ts-edit-actions button {
+  white-space: nowrap;
+}
+
+.ts-editor-area {
+  width: 100%;
+  min-height: 260px;
+  padding: 8px 2px 36px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ts-ink);
+  font-family: var(--ts-mono);
+  font-size: 13px;
+  line-height: 1.72;
+  resize: none;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ts-editor-area:focus {
+  outline: none;
+  box-shadow: none;
 }
 
 .ts-diff-box {
+  flex: none;
   border: 1px solid var(--ts-border);
   border-radius: 10px;
   overflow: hidden;
@@ -1806,6 +1852,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ts-diff-lines {
+  overflow-x: auto;
 }
 
 .ts-diff-line {
@@ -1836,6 +1887,7 @@
 }
 
 .ts-content-box {
+  flex: none;
   background: var(--ts-bg);
   border: 1px solid var(--ts-border);
   border-radius: 10px;

@@ -18,7 +18,7 @@ import {
 } from '../tracespace-ref';
 import { RunConversation, statusLabel } from './Conversation';
 import { FileBrowser, type SearchJumpTarget, type SidePanelTab } from './FileBrowser';
-import type { HostSessions, HostWorkspace, MainSeatProps, WorkspaceFiles, WorkspaceSource } from './host-contract';
+import type { ComposerReferenceInsert, HostSessions, HostWorkspace, MainSeatProps, WorkspaceFiles, WorkspaceSource } from './host-contract';
 import { RenderedFile } from './RenderedFile';
 import { ResizablePanels } from './ResizablePanels';
 import { runtimeBus } from './runtime-bus';
@@ -131,6 +131,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   const latestViewRef = useRef<WorkspaceViewState>(boot.initialState);
   const pendingReturnSessionRef = useRef<string | undefined>(undefined);
   const insertTextRef = useRef<((text: string) => boolean) | undefined>(undefined);
+  const insertRefChipRef = useRef<((item: ComposerReferenceInsert) => boolean) | undefined>(undefined);
   const splitWrapRef = useRef<HTMLDivElement>(null);
   const leftTabbarRef = useRef<HTMLDivElement>(null);
   const rightTabbarRef = useRef<HTMLDivElement>(null);
@@ -393,6 +394,10 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
 
   const registerInsertAction = useCallback((fn: ((text: string) => boolean) | undefined) => {
     insertTextRef.current = fn;
+  }, []);
+
+  const registerInsertReferenceAction = useCallback((fn: ((item: ComposerReferenceInsert) => boolean) | undefined) => {
+    insertRefChipRef.current = fn;
   }, []);
 
   const isSplit = rightTabs.length > 0;
@@ -828,13 +833,15 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     }
   }
 
-  function insertMentionIntoComposer(text: string) {
-    const ok = insertTextRef.current?.(`${text} `);
+  function insertMentionIntoComposer(item: ComposerReferenceInsert) {
+    const ok =
+      insertRefChipRef.current?.(item) ??
+      insertTextRef.current?.(`${item.clipboardText} `);
     if (ok) {
-      notifyInfo(`已将引用插入右侧输入框：${text}`);
+      notifyInfo(`已将引用胶囊插入右侧输入框：${item.label}`);
     } else if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text).catch(() => {});
-      notifyInfo(`已复制引用（可直接粘贴到输入框）：${text}`);
+      void navigator.clipboard.writeText(item.clipboardText).catch(() => {});
+      notifyInfo(`已复制引用（可直接粘贴到输入框）：${item.label}`);
     }
   }
 
@@ -849,7 +856,12 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   function handleCiteDoc(doc: DocumentRecord, versionNumber: number) {
     const display = `${doc.title}@v${versionNumber}`;
     const ref = encodeTraceSpaceRef({ kind: 'doc', docId: doc.id, path: doc.path, versionNumber, label: display });
-    insertMentionIntoComposer(formatTraceSpaceMention(display, ref));
+    insertMentionIntoComposer({
+      ref,
+      label: display,
+      appearance: 'file',
+      clipboardText: formatTraceSpaceMention(display, ref),
+    });
   }
 
   function handleCiteStar(sourceBranch: Branch, star: StarredTurn) {
@@ -861,7 +873,12 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       starTitle: star.starTitle,
       label: display,
     });
-    insertMentionIntoComposer(formatTraceSpaceMention(display, ref));
+    insertMentionIntoComposer({
+      ref,
+      label: display,
+      appearance: 'session',
+      clipboardText: formatTraceSpaceMention(display, ref),
+    });
   }
 
   const jumpToBranchTurn = useCallback(
@@ -932,7 +949,12 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         }
         const label = `${br.title}#${turn}`;
         const ref = encodeTraceSpaceRef({ kind: 'turn', branchId: br.id, turn, label });
-        insertMentionIntoComposer(formatTraceSpaceMention(label, ref));
+        insertMentionIntoComposer({
+          ref,
+          label,
+          appearance: 'session',
+          clipboardText: formatTraceSpaceMention(label, ref),
+        });
       },
       openTurnSnapshot: (sid, turn) => {
         const br = project.branches.find((b) => b.sessionId === sid);
@@ -1435,6 +1457,98 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     const paneActiveTab = paneTabs.find((t) => t.id === paneActiveId) ?? paneTabs[0];
     if (!paneActiveTab) return null;
 
+    const pinnedTab = pane === 'left' ? paneTabs.find((t) => t.id === 'canvas') : undefined;
+    const scrollableTabs = pinnedTab ? paneTabs.filter((t) => t.id !== 'canvas') : paneTabs;
+
+    const renderSingleTab = (tab: CenterTab) => {
+      const isPinned = tab.id === 'canvas';
+      const isDragging = dragTab?.tabId === tab.id;
+      const dropClass =
+        dropIndicator?.pane === pane && dropIndicator.targetId === tab.id
+          ? dropIndicator.side === 'before'
+            ? 'drop-before'
+            : 'drop-after'
+          : '';
+      const displayTitle = renderTabDisplayTitle(tab);
+      return (
+        <div
+          key={tab.id}
+          role="tab"
+          aria-selected={tab.id === paneActiveTab.id}
+          draggable={!isPinned}
+          className={`ts-tab ${isPinned ? 'pinned' : ''} ${tab.id === paneActiveTab.id ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${dropClass}`}
+          onClick={() => selectTab(pane, tab)}
+          onDragStart={(e) => {
+            if (isPinned) {
+              e.preventDefault();
+              return;
+            }
+            setDragTab({ tabId: tab.id, fromPane: pane });
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', tab.id);
+          }}
+          onDragOver={(e) => {
+            if (!dragTab || dragTab.tabId === tab.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+            const rect = e.currentTarget.getBoundingClientRect();
+            const side: 'before' | 'after' = isPinned
+              ? 'after'
+              : e.clientX < rect.left + rect.width / 2
+                ? 'before'
+                : 'after';
+            setDropIndicator((cur) =>
+              cur?.pane === pane && cur.targetId === tab.id && cur.side === side
+                ? cur
+                : { pane, targetId: tab.id, side },
+            );
+          }}
+          onDrop={(e) => {
+            if (!dragTab) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (dragTab.tabId !== tab.id) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const side: 'before' | 'after' = isPinned
+                ? 'after'
+                : e.clientX < rect.left + rect.width / 2
+                  ? 'before'
+                  : 'after';
+              moveOrReorderTab(dragTab.tabId, dragTab.fromPane, pane, tab.id, side);
+            }
+            setDragTab(undefined);
+            setDropIndicator(undefined);
+          }}
+          onDragEnd={() => {
+            setDragTab(undefined);
+            setDropIndicator(undefined);
+          }}
+        >
+          <span
+            className="ts-tab-title"
+            title={isPinned ? `${displayTitle}（固定首页）` : `${displayTitle}（可拖动排序或跨分屏移动）`}
+          >
+            {renderTabIcon(tab)}
+            <span className="ts-tab-label">{displayTitle}</span>
+          </span>
+          {!isPinned && (
+            <button
+              type="button"
+              className="ts-tab-close"
+              aria-label={`关闭 ${displayTitle}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                closeTab(pane, tab.id);
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+      );
+    };
+
     return (
       <div
         className={`ts-pane ${isSplit && focusedPane === pane ? 'split-focused' : ''}`}
@@ -1442,6 +1556,11 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         onMouseDown={() => setFocusedPane(pane)}
       >
         <div className="ts-tabbar-wrap">
+          {pinnedTab && (
+            <div className="ts-tabbar-pinned" role="tablist">
+              {renderSingleTab(pinnedTab)}
+            </div>
+          )}
           <div
             ref={pane === 'left' ? leftTabbarRef : rightTabbarRef}
             className="ts-tabbar"
@@ -1465,94 +1584,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
               setDropIndicator(undefined);
             }}
           >
-            {paneTabs.map((tab) => {
-              const isPinned = tab.id === 'canvas';
-              const isDragging = dragTab?.tabId === tab.id;
-              const dropClass =
-                dropIndicator?.pane === pane && dropIndicator.targetId === tab.id
-                  ? dropIndicator.side === 'before'
-                    ? 'drop-before'
-                    : 'drop-after'
-                  : '';
-              const displayTitle = renderTabDisplayTitle(tab);
-              return (
-                <div
-                  key={tab.id}
-                  role="tab"
-                  aria-selected={tab.id === paneActiveTab.id}
-                  draggable={!isPinned}
-                  className={`ts-tab ${isPinned ? 'pinned' : ''} ${tab.id === paneActiveTab.id ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${dropClass}`}
-                  onClick={() => selectTab(pane, tab)}
-                  onDragStart={(e) => {
-                    if (isPinned) {
-                      e.preventDefault();
-                      return;
-                    }
-                    setDragTab({ tabId: tab.id, fromPane: pane });
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', tab.id);
-                  }}
-                  onDragOver={(e) => {
-                    if (!dragTab || dragTab.tabId === tab.id) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.dataTransfer.dropEffect = 'move';
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const side: 'before' | 'after' = isPinned
-                      ? 'after'
-                      : e.clientX < rect.left + rect.width / 2
-                        ? 'before'
-                        : 'after';
-                    setDropIndicator((cur) =>
-                      cur?.pane === pane && cur.targetId === tab.id && cur.side === side
-                        ? cur
-                        : { pane, targetId: tab.id, side },
-                    );
-                  }}
-                  onDrop={(e) => {
-                    if (!dragTab) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (dragTab.tabId !== tab.id) {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const side: 'before' | 'after' = isPinned
-                        ? 'after'
-                        : e.clientX < rect.left + rect.width / 2
-                          ? 'before'
-                          : 'after';
-                      moveOrReorderTab(dragTab.tabId, dragTab.fromPane, pane, tab.id, side);
-                    }
-                    setDragTab(undefined);
-                    setDropIndicator(undefined);
-                  }}
-                  onDragEnd={() => {
-                    setDragTab(undefined);
-                    setDropIndicator(undefined);
-                  }}
-                >
-                  <span
-                    className="ts-tab-title"
-                    title={isPinned ? `${displayTitle}（固定首页）` : `${displayTitle}（可拖动排序或跨分屏移动）`}
-                  >
-                    {renderTabIcon(tab)}
-                    <span className="ts-tab-label">{displayTitle}</span>
-                  </span>
-                  {!isPinned && (
-                    <button
-                      type="button"
-                      className="ts-tab-close"
-                      aria-label={`关闭 ${displayTitle}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closeTab(pane, tab.id);
-                      }}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {scrollableTabs.map(renderSingleTab)}
           </div>
 
           <div className="ts-tabbar-acts">
@@ -1711,6 +1743,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
               context: '',
               observe: observeSession,
               registerInsertAction,
+              registerInsertReferenceAction,
             }}
           />
         ) : host && !branch ? (

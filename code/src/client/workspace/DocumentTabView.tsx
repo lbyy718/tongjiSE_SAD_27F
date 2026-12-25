@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   branchStatusLabel,
   docOriginLabel,
@@ -45,6 +45,7 @@ export function DocumentTabView({
   onJumpToTurn: (branchId: string, turn: number) => void;
   onError?: (message: string) => void;
 }) {
+  const isLockedInBranch = Boolean(activeBranch && activeBranch.docLocks[doc.id] !== undefined);
   const lockedVersion = (activeBranch ? activeBranch.docLocks[doc.id] : undefined) ?? doc.versions.length;
   const [selectedVer, setSelectedVer] = useState<number>(initialCompareTo ?? lockedVersion);
   const [mode, setMode] = useState<'read' | 'edit' | 'diff'>(initialMode);
@@ -57,6 +58,7 @@ export function DocumentTabView({
   const [busyAction, setBusyAction] = useState(false);
   const [confirmDiskChoice, setConfirmDiskChoice] = useState(false);
   const [ignoreDiskDrift, setIgnoreDiskDrift] = useState(false);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setSelectedVer(initialCompareTo ?? lockedVersion);
@@ -65,7 +67,36 @@ export function DocumentTabView({
   useEffect(() => {
     setMode(initialMode);
     if (initialCompareFrom !== undefined) setDiffBase(initialCompareFrom);
-  }, [doc.id, initialMode, initialCompareFrom, openNonce]);
+    if (initialMode === 'edit') {
+      const targetVerNum = initialCompareTo ?? lockedVersion;
+      const targetObj = doc.versions.find((v) => v.number === targetVerNum) ?? doc.versions.at(-1);
+      setDraft(targetObj?.content ?? '');
+      setEditNote('');
+      setConfirmDiskChoice(false);
+    }
+  }, [doc.id, initialMode, initialCompareFrom, initialCompareTo, openNonce]);
+
+  // Auto-grow the frameless document editor height so long documents flow naturally without an inner scroll box.
+  useLayoutEffect(() => {
+    if (mode !== 'edit') return;
+    const el = editorRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(260, el.scrollHeight)}px`;
+    };
+    syncHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    let lastWidth = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== lastWidth) {
+        lastWidth = el.clientWidth;
+        syncHeight();
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mode, draft]);
 
   // Reset dismissed Disk Drift banner whenever the disk file content actually changes again.
   useEffect(() => {
@@ -76,6 +107,7 @@ export function DocumentTabView({
   const isDirty = Boolean(diskStatus && diskStatus.exists && diskStatus.matchedVersion === undefined);
   const isMissingOnDisk = Boolean(diskStatus && !diskStatus.exists);
   const diskVersionNum = diskStatus?.matchedVersion;
+  const isDiskAlreadySelected = Boolean(!isDirty && diskStatus?.exists && diskVersionNum === selectedVer);
   const isBranchBehindDisk = Boolean(
     !isDirty &&
     diskStatus?.exists &&
@@ -83,6 +115,7 @@ export function DocumentTabView({
     activeBranch?.docLocks[doc.id] !== undefined &&
     diskVersionNum !== activeBranch.docLocks[doc.id],
   );
+  const hasUnsavedChanges = mode === 'edit' && draft !== currentVersionObj.content;
 
   const usedByBranches = useMemo(
     () =>
@@ -109,10 +142,21 @@ export function DocumentTabView({
   }, [mode, diffBase, currentVersionObj, doc.versions, diskTextForDiff]);
 
   function startEditing() {
+    if (mode === 'edit') return;
     setDraft(currentVersionObj.content);
     setEditNote('');
     setConfirmDiskChoice(false);
     setMode('edit');
+  }
+
+  function selectVersion(nextVer: number) {
+    if (nextVer === selectedVer) return;
+    const prevContent = currentVersionObj.content;
+    setSelectedVer(nextVer);
+    if (mode === 'edit' && draft === prevContent) {
+      const nextObj = doc.versions.find((v) => v.number === nextVer);
+      if (nextObj) setDraft(nextObj.content);
+    }
   }
 
   async function submitSave(writeToDisk: boolean) {
@@ -151,13 +195,24 @@ export function DocumentTabView({
   }
 
   function handleSaveClick() {
-    if (!activeBranch) return;
+    if (!activeBranch || !hasUnsavedChanges) return;
     // L1 Rule 1: if disk already moved to another version or was externally modified, let user choose snapshot-only vs write-disk
     if (isDirty || isBranchBehindDisk) {
       setConfirmDiskChoice(true);
       return;
     }
     void submitSave(true);
+  }
+
+  async function handleSyncDiskClick() {
+    if (!activeBranch) return;
+    const prevVer = selectedVer;
+    await runDiskAction(async () => {
+      await onSyncFromDisk(doc.id, activeBranch.id);
+      if (mode === 'diff' && diffBase === 'disk') {
+        setDiffBase(prevVer);
+      }
+    });
   }
 
   return (
@@ -177,7 +232,7 @@ export function DocumentTabView({
               className="ts-select"
               aria-label="选择文档快照版本"
               value={selectedVer}
-              onChange={(e) => setSelectedVer(Number(e.target.value))}
+              onChange={(e) => selectVersion(Number(e.target.value))}
             >
               {doc.versions.map((v) => (
                 <option key={v.id} value={v.number}>
@@ -191,7 +246,7 @@ export function DocumentTabView({
                 className="ts-btn-outline"
                 onClick={() => onLockVersion(activeBranch.id, doc.id, selectedVer)}
               >
-                本分支改锁 v{selectedVer}
+                {isLockedInBranch ? `本分支改锁 v${selectedVer}` : `挂载 v${selectedVer} 到本分支`}
               </button>
             )}
             <div className="ts-seg">
@@ -209,14 +264,14 @@ export function DocumentTabView({
         {isDirty && !ignoreDiskDrift && activeBranch && (
           <div className="ts-sync-banner dirty">
             <div>
-              <strong>磁盘已变更（尚未存为新版本）</strong>：检测到外部编辑器修改了硬盘上的 <code>{doc.path}</code>，与当前锁定快照 v{lockedVersion} 不一致。
+              <strong>磁盘已变更（尚未存为新版本）</strong>：检测到外部编辑器修改了硬盘上的 <code>{doc.path}</code>，与{isLockedInBranch ? `当前锁定快照 v${lockedVersion}` : `最新快照 v${lockedVersion}`}不一致。
             </div>
             <div className="ts-subbar-r">
               <button
                 type="button"
                 className="ts-btn-warn"
                 disabled={busyAction}
-                onClick={() => void runDiskAction(() => onSyncFromDisk(doc.id, activeBranch.id))}
+                onClick={() => void handleSyncDiskClick()}
               >
                 {busyAction ? '同步中…' : `存为 v${doc.versions.length + 1}`}
               </button>
@@ -304,11 +359,15 @@ export function DocumentTabView({
               <button
                 type="button"
                 className="ts-mini-btn"
-                disabled={busyAction}
-                title="将当前选中快照显式写回工作区硬盘（如有未存改盘会自动先存兜底快照）"
+                disabled={busyAction || isDiskAlreadySelected}
+                title={
+                  isDiskAlreadySelected
+                    ? `当前硬盘内容已与 v${selectedVer} 一致`
+                    : '将当前选中快照显式写回工作区硬盘（如有未存改盘会自动先存兜底快照）'
+                }
                 onClick={() => void runDiskAction(() => onRestoreToDisk(doc.id, selectedVer))}
               >
-                {busyAction ? '恢复中…' : `显式恢复 v${selectedVer} 到硬盘`}
+                {busyAction ? '恢复中…' : isDiskAlreadySelected ? `硬盘已是 v${selectedVer}` : `显式恢复 v${selectedVer} 到硬盘`}
               </button>
             )}
           </div>
@@ -324,7 +383,7 @@ export function DocumentTabView({
                   <button
                     type="button"
                     className={`ts-lin-node ${v.number === selectedVer ? 'cur' : ''}`}
-                    onClick={() => setSelectedVer(v.number)}
+                    onClick={() => selectVersion(v.number)}
                     title={v.lineage?.note || v.savedAt}
                   >
                     v{v.number}
@@ -364,23 +423,23 @@ export function DocumentTabView({
         {/* Main view body */}
         {mode === 'edit' ? (
           <div className="ts-edit-panel">
-            <textarea
-              className="ts-editor-area"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              spellCheck={false}
-            />
-            <div className="ts-edit-foot">
+            <div className="ts-edit-bar">
               <input
-                className="ts-input"
+                className="ts-input ts-edit-note"
                 placeholder="可选：填写本次修改说明（会记录到演进链）"
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value)}
               />
-              <div className="ts-subbar-r">
+              <div className="ts-edit-actions">
                 <button type="button" className="ts-btn-ghost" onClick={() => setMode('read')}>取消</button>
-                <button type="button" className="ts-btn-primary" disabled={saving} onClick={handleSaveClick}>
-                  {saving ? '正在保存…' : `保存为 v${doc.versions.length + 1}`}
+                <button
+                  type="button"
+                  className="ts-btn-primary"
+                  disabled={saving || !hasUnsavedChanges}
+                  title={hasUnsavedChanges ? `保存修改并生成快照 v${doc.versions.length + 1}` : '内容未改动，编辑后可保存为新版本'}
+                  onClick={handleSaveClick}
+                >
+                  {saving ? '正在保存…' : hasUnsavedChanges ? `保存为 v${doc.versions.length + 1}` : '内容未改动'}
                 </button>
               </div>
             </div>
@@ -400,6 +459,14 @@ export function DocumentTabView({
                 </div>
               </div>
             )}
+            <textarea
+              ref={editorRef}
+              className="ts-editor-area"
+              aria-label={`编辑 ${doc.path}`}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              spellCheck={false}
+            />
           </div>
         ) : mode === 'diff' ? (
           <div className="ts-diff-box">
