@@ -94,12 +94,16 @@ export function apply(ctx: HostContext): void {
 
   async function sendPrompt(sessionId: string, text: string) {
     const controller = new AbortController();
-    const reference = ctx.sessions.retain(sessionId, { source: 'tracespace', signal: controller.signal });
+    const reference = ctx.sessions.retain(sessionId, {
+      source: 'tracespace',
+      facets: { conversation: true },
+      signal: controller.signal,
+    });
     try {
       await reference.ready;
-      const promptFn = reference.binding?.session.prompt;
-      if (!promptFn) throw new Error('当前宿主版本不支持自动发送改写提问。');
-      const result = await promptFn([{ type: 'text', text }], 'queue', controller.signal);
+      const session = reference.binding?.session;
+      if (!session?.prompt) throw new Error('当前宿主版本不支持自动发送改写提问。');
+      const result = await session.prompt([{ type: 'text', text }], 'queue', controller.signal);
       if (!result.ok) throw new Error(result.error?.message ?? '自动发送新提问失败');
     } finally {
       reference.release();

@@ -333,27 +333,29 @@ export function TraceSpaceTurnRail({ sessionId, useChat, useProjection }: ChatAs
 
   return (
     <div
-      className="ts-aside-minimap"
+      className="ts-aside-minimap-wrap"
       onPointerLeave={() => setHoverTurn(null)}
       aria-label="TraceSpace 轮次与标星导航"
     >
-      {railItems.map((item) => {
-        const star = starByTurn.get(item.turn);
-        return (
-          <button
-            key={item.turn}
-            type="button"
-            className={`ts-mdot ${star ? 'starred' : ''}`}
-            aria-label={star ? `跳转到标星第 ${item.turn} 轮：${star.starTitle}` : `跳转到第 ${item.turn} 轮`}
-            onPointerEnter={() => setHoverTurn(item.turn)}
-            onFocus={() => setHoverTurn(item.turn)}
-            onBlur={() => setHoverTurn(null)}
-            onClick={() => runtimeBus.getHandlers().scrollSessionToTurn?.(sessionId, item.turn, item.seq)}
-          >
-            {star ? '★' : ''}
-          </button>
-        );
-      })}
+      <div className="ts-aside-minimap">
+        {railItems.map((item) => {
+          const star = starByTurn.get(item.turn);
+          return (
+            <button
+              key={item.turn}
+              type="button"
+              className={`ts-mdot ${star ? 'starred' : ''}`}
+              aria-label={star ? `跳转到标星第 ${item.turn} 轮：${star.starTitle}` : `跳转到第 ${item.turn} 轮`}
+              onPointerEnter={() => setHoverTurn(item.turn)}
+              onFocus={() => setHoverTurn(item.turn)}
+              onBlur={() => setHoverTurn(null)}
+              onClick={() => runtimeBus.getHandlers().scrollSessionToTurn?.(sessionId, item.turn, item.seq)}
+            >
+              {star ? '★' : ''}
+            </button>
+          );
+        })}
+      </div>
 
       {hovered && (
         <div className="ts-minimap-pop" role="tooltip">
