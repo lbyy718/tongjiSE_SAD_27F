@@ -21,6 +21,7 @@ export interface RuntimeBusHandlers {
     ref: { targetBranchId: string; kind: CrossRefKind; label: string; turn?: number; docId?: string; versionNumber?: number },
   ): void;
   openDocReference(docId: string, versionNumber?: number): void;
+  previewReference(ref: string): void;
   jumpToBranchTurn(branchId: string, turn: number, seq?: number): void;
   scrollSessionToTurn(sessionId: string, turn: number, seq?: number): void;
 }

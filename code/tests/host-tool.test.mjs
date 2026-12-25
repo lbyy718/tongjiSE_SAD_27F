@@ -75,29 +75,84 @@ test('AI tracespace_workspace tool supports search, summary/star updates, real d
     const searchRes = JSON.parse(await tool.execute({ action: 'search_branches', query: '零冲突' }, exec));
     assert.ok(searchRes.total >= 1);
 
+    // Verify compact `read` omits full document bodies, and `search_branches` finds historical v1 text
+    const compactRead = JSON.parse(await tool.execute({ action: 'read' }, exec));
+    assert.equal(compactRead.documents.length, 1);
+    assert.equal(compactRead.documents[0].versions, undefined, 'compact read must not dump full document contents');
+    assert.equal(compactRead.documents[0].versionCount, 2);
+
+    // Search finds historical v1-only text even after v2 changed it
+    await tool.execute(
+      { action: 'write_or_update_doc', path: './docs//arch.md', content: '# 架构方案 v3\n全新架构内容\n', note: '重写' },
+      exec,
+    );
+    const histSearch = JSON.parse(await tool.execute({ action: 'search_branches', query: 'L1 快照隔离' }, exec));
+    assert.ok(histSearch.hits.some((h) => h.kind === 'document' && h.versionNumber === 2));
+
+    // Security & safety: command whitelist blocks branch.delete; invalid branchId throws instead of mutating current branch
+    await assert.rejects(
+      tool.execute({ action: 'command', command: JSON.stringify({ type: 'branch.delete', branchId }) }, exec),
+      /不允许执行命令/,
+    );
+    await assert.rejects(
+      tool.execute({ action: 'update_branch_summary', branchId: 'non-existent-id', summary: '错改' }, exec),
+      /未找到目标分支/,
+    );
+
     // Inspect lineage
-    const lineage = JSON.parse(await tool.execute({ action: 'inspect_lineage', path: 'docs/arch.md' }, exec));
-    assert.equal(lineage.versions.length, 2);
+    const lineage = JSON.parse(await tool.execute({ action: 'inspect_lineage', path: './docs/arch.md' }, exec));
+    assert.equal(lineage.versions.length, 3);
     assert.equal(lineage.usedByBranches[0].branchId, branchId);
 
-    // Verify systemPrompt context & pre-step + tools/result hook
+    // Create a second branch so we can verify real-send crossRef recording + deduplication
+    const created2 = JSON.parse(
+      await svc.exchange(
+        JSON.stringify({
+          sessionId: 'session-test',
+          action: 'command',
+          revision: JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')).revision,
+          command: { type: 'branch.create', sessionId: 'session-other', title: '对比分支' },
+        }),
+      ),
+    );
+    const otherBranchId = created2.project.branches[1].id;
+
+    // Verify systemPrompt context & pre-step + silent @ mention resolution + real-send crossRef recording
     await writeFile(join(directory, 'notes.md'), '# 外部笔记\n');
-    const message = { id: 'm1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续细化方案' }] };
+    const docId = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')).documents[0].id;
+    const message = {
+      id: 'm1',
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{
+        type: 'text',
+        text: `请对照 @[arch.md@v1](tracespace://doc/${docId}/v1) 和 @[对比分支（摘要）](tracespace://branch-summary/${otherBranchId}) 继续细化方案`,
+      }],
+    };
     await ctx.waterfall(
       'agent/pre-step',
       { agent: { session }, messages: [message], turn: 2, step: 1, signal: exec.signal, modelSelection: { provider: 'test', model: 'test' } },
       async () => ({ kind: 'enter', messages: [message] }),
     );
-    const revAfterStep1 = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')).revision;
+    const savedAfterStep1 = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8'));
+    const revAfterStep1 = savedAfterStep1.revision;
+    assert.equal(savedAfterStep1.branches[0].crossRefs.length, 1);
+    assert.equal(savedAfterStep1.branches[0].crossRefs[0].targetBranchId, otherBranchId);
+    assert.equal(savedAfterStep1.branches[0].crossRefs[0].kind, 'branch-summary');
+    // Step 2 in real DSH carries messages: [] after tool calls; @ mention context MUST stay preserved!
     await ctx.waterfall(
       'agent/pre-step',
-      { agent: { session }, messages: [message], turn: 2, step: 2, signal: exec.signal, modelSelection: { provider: 'test', model: 'test' } },
-      async () => ({ kind: 'enter', messages: [message] }),
+      { agent: { session }, messages: [], turn: 2, step: 2, signal: exec.signal, modelSelection: { provider: 'test', model: 'test' } },
+      async () => ({ kind: 'enter', messages: [] }),
     );
     const revAfterStep2 = JSON.parse(await readFile(join(directory, '.tracespace', 'workspace.json'), 'utf8')).revision;
     assert.equal(revAfterStep2, revAfterStep1, 'unchanged pre-step should not bump revision');
 
-    assert.match(contextProvider.text({ agent: { session } }), /TraceSpace/);
+    const promptCtx = contextProvider.text({ agent: { session } });
+    assert.match(promptCtx, /TraceSpace/);
+    assert.match(promptCtx, /<tracespace_ref kind="document_version" path="docs\/arch\.md" version="v1">/);
+    assert.match(promptCtx, /# 架构方案 v1/);
+    assert.match(promptCtx, /<tracespace_ref kind="branch_summary" branch="对比分支"/);
     await ctx.parallel('tools/result', { ...exec, agent: { session }, name: 'read', callId: 'c1', arguments: {} }, { isError: false, value: {}, content: [] });
     await new Promise((r) => setTimeout(r, 80));
 

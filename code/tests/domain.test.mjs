@@ -21,7 +21,9 @@ const { outputFiles: [bundle] } = await build({
 const {
   emptyProject,
   applyCommand,
+  branchContext,
   classifyBranchDocuments,
+  normalizeDocPath,
   sha256Hex,
   readProject,
   changeProject,
@@ -102,6 +104,11 @@ test('inner 3-column classification keeps inputs, in-place iterations, and newly
   assert.deepEqual(buckets.inputs.map((x) => x.doc.path), ['docs/input.md']);
   assert.deepEqual(buckets.iterated.map((x) => `${x.doc.path}:${x.fromVersion}->${x.toVersion}`), ['docs/spec.md:1->2']);
   assert.deepEqual(buckets.created.map((x) => x.doc.path), ['docs/output.md']);
+  // Even after parent branch A attaches child B's newly created output doc, B must keep it classified as created
+  const outDocId = p.documents.find((d) => d.path === 'docs/output.md').id;
+  p = act(p, { type: 'branch.attachDoc', branchId: brA, docId: outDocId, versionNumber: 1 });
+  const bucketsAfterAttach = classifyBranchDocuments(p, p.branches[1]);
+  assert.deepEqual(bucketsAfterAttach.created.map((x) => x.doc.path), ['docs/output.md']);
   // Branch A still locks spec v1 (L1 branch isolation)
   assert.equal(p.branches[0].docLocks[specId], 1);
   assert.equal(p.branches[1].docLocks[specId], 2);
@@ -159,6 +166,46 @@ test('staged session materializes into a branch on first prepared turn and stars
     assert.match(p2.branches[0].starredTurns[0].starTitle, /L1 快照隔离/);
     p2 = await changeProject(cwd, { type: 'branch.updateStarTitle', branchId: brId, turn: 1, starTitle: 'L1 零冲突隔离定稿' }, p2.revision, 'user');
     assert.equal(p2.branches[0].starredTurns[0].starTitle, 'L1 零冲突隔离定稿');
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('path hardening, unknown command rejection, disk-drift v1 inline injection, and safe createDiskDoc backup', async () => {
+  assert.equal(normalizeDocPath('./docs//sub/./plan.md'), 'docs/sub/plan.md');
+  assert.throws(() => normalizeDocPath('C:\\Windows\\win.ini'), /路径无效/);
+  assert.throws(() => normalizeDocPath('.TRACESPACE/workspace.json'), /路径无效/);
+  assert.throws(() => act(emptyProject(), { type: 'doc.unknownOp' }), /未知命令类型/);
+
+  // L1 Rule 3: when v1 is locked and disk drifted externally, branchContext must inline v1 snapshot content
+  let p = act(emptyProject(), { type: 'branch.create', sessionId: 's-drift', title: '旧版讨论' });
+  const brId = p.branches[0].id;
+  p = act(p, { type: 'doc.create', path: 'docs/spec.md', content: '锁定旧版关键内容XYZ', branchId: brId, action: 'import' });
+  const docId = p.documents[0].id;
+  const ctxWithDrift = branchContext(p, brId, [
+    { docId, path: 'docs/spec.md', exists: true, diskSha256: 'other-hash', latestVersion: 1 },
+  ]);
+  assert.match(ctxWithDrift, /锁定旧版关键内容XYZ/);
+
+  // createDiskDoc validates revision BEFORE touching disk and backs up pre-existing untracked files
+  const cwd = await mkdtemp(join(root, '.safe-create-'));
+  try {
+    let stored = await changeProject(cwd, { type: 'branch.create', sessionId: 's-safe', title: '安全测试' }, 0, 'user');
+    const bId = stored.branches[0].id;
+    await writeFile(join(cwd, 'existing.md'), '已有外部内容');
+    await assert.rejects(
+      createDiskDoc(cwd, { path: 'existing.md', content: '新内容', branchId: bId, revision: 999, author: 'user' }),
+      /工作空间已变化/,
+    );
+    assert.equal(await readFile(join(cwd, 'existing.md'), 'utf8'), '已有外部内容', 'failed revision must not clobber disk');
+
+    stored = await createDiskDoc(cwd, { path: 'existing.md', content: '新内容', branchId: bId, revision: stored.revision, author: 'user' });
+    const doc = stored.documents.find((d) => d.path === 'existing.md');
+    assert.equal(doc.versions.length, 2);
+    assert.equal(doc.versions[0].originKind, 'backup');
+    assert.equal(doc.versions[0].content, '已有外部内容');
+    assert.equal(doc.versions[1].content, '新内容');
+    assert.equal(await readFile(join(cwd, 'existing.md'), 'utf8'), '新内容');
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

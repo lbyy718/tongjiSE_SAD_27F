@@ -1,3 +1,5 @@
+import { diffLines } from 'diff';
+
 export interface DiffLine {
   kind: 'eq' | 'add' | 'del';
   text: string;
@@ -5,55 +7,70 @@ export interface DiffLine {
   newLine?: number;
 }
 
-/** Simple deterministic line-level LCS diff (bounded for huge files). */
+function splitChunkLines(value: string): string[] {
+  const lines = value.split('\n');
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+/** Deterministic Myers line-level diff via `diff` (handles large files without collapsing). */
 export function computeLineDiff(before: string, after: string): DiffLine[] {
-  const a = before.replace(/\r\n/g, '\n').split('\n');
-  const b = after.replace(/\r\n/g, '\n').split('\n');
-  if (a.length * b.length > 400_000) {
-    return [
-      ...a.map((text, idx) => ({ kind: 'del' as const, text, oldLine: idx + 1 })),
-      ...b.map((text, idx) => ({ kind: 'add' as const, text, newLine: idx + 1 })),
-    ];
+  const a = before.replace(/\r\n/g, '\n');
+  const b = after.replace(/\r\n/g, '\n');
+  if (a === b) {
+    return a.split('\n').map((text, idx) => ({ kind: 'eq', text, oldLine: idx + 1, newLine: idx + 1 }));
   }
-  const m = a.length;
-  const n = b.length;
-  const dp: Uint32Array[] = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
+  const chunks = diffLines(a, b);
   const out: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      out.push({ kind: 'eq', text: a[i], oldLine: i + 1, newLine: j + 1 });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      out.push({ kind: 'del', text: a[i], oldLine: i + 1 });
-      i++;
+  let oldLine = 1;
+  let newLine = 1;
+  for (const chunk of chunks) {
+    const lines = splitChunkLines(chunk.value);
+    if (chunk.added) {
+      for (const text of lines) {
+        out.push({ kind: 'add', text, newLine: newLine++ });
+      }
+    } else if (chunk.removed) {
+      for (const text of lines) {
+        out.push({ kind: 'del', text, oldLine: oldLine++ });
+      }
     } else {
-      out.push({ kind: 'add', text: b[j], newLine: j + 1 });
-      j++;
+      for (const text of lines) {
+        out.push({ kind: 'eq', text, oldLine: oldLine++, newLine: newLine++ });
+      }
     }
-  }
-  while (i < m) {
-    out.push({ kind: 'del', text: a[i], oldLine: i + 1 });
-    i++;
-  }
-  while (j < n) {
-    out.push({ kind: 'add', text: b[j], newLine: j + 1 });
-    j++;
   }
   return out;
 }
 
-export function formatUnifiedDiff(before: string, after: string, labelBefore: string, labelAfter: string): string {
+export function formatUnifiedDiff(before: string, after: string, labelBefore: string, labelAfter: string, contextLines = 3): string {
   const lines = computeLineDiff(before, after);
-  const changed = lines.filter((l) => l.kind !== 'eq').length;
-  const header = `--- ${labelBefore}\n+++ ${labelAfter}\n@@ 共 ${changed} 行差异 @@`;
-  const body = lines.map((l) => `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '} ${l.text}`).join('\n');
-  return `${header}\n${body}`;
+  const changedIdx: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].kind !== 'eq') changedIdx.push(i);
+  }
+  const header = `--- ${labelBefore}\n+++ ${labelAfter}\n@@ 共 ${changedIdx.length} 行差异 @@`;
+  if (changedIdx.length === 0) return `${header}\n（无行级差异）`;
+  // Emit hunks with contextLines surrounding changes for concise AI & human readability.
+  const keep = new Uint8Array(lines.length);
+  for (const idx of changedIdx) {
+    const start = Math.max(0, idx - contextLines);
+    const end = Math.min(lines.length - 1, idx + contextLines);
+    for (let k = start; k <= end; k++) keep[k] = 1;
+  }
+  const body: string[] = [];
+  let skipping = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (!keep[i]) {
+      if (!skipping) {
+        body.push('...');
+        skipping = true;
+      }
+      continue;
+    }
+    skipping = false;
+    const l = lines[i];
+    body.push(`${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '} ${l.text}`);
+  }
+  return `${header}\n${body.join('\n')}`;
 }

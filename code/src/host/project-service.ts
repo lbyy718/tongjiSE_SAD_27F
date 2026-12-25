@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { Service, type Context } from '@deepseek-ai/cordis';
 import type { RemoteInvocation, TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol';
 import type {} from '@deepseek-ai/dsh-session-persistence';
@@ -98,11 +99,11 @@ export async function exchange(ctx: Context, request: ProjectRequest, author: 'u
     throw new Error('不支持的项目操作。');
   }
 
-  cacheSessionProject(project);
   const diskStatuses = await inspectDiskStatuses(cwd, project, true);
+  cacheSessionProject(project, cwd, diskStatuses);
   return {
     project,
-    location: `${cwd.replace(/[\\/]$/, '')}/.tracespace/workspace.json`,
+    location: join(cwd, '.tracespace', 'workspace.json'),
     diskStatuses,
     ...(backedUpVersion !== undefined ? { backedUpVersion } : {}),
   };

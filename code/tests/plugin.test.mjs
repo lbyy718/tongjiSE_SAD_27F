@@ -28,7 +28,12 @@ function load() {
     requested.push(id);
     assert.ok(['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'].includes(id));
     if (id === '@deepseek-ai/dsh-client-ui-primitives') {
-      return { MarkdownText: () => null, CodeBlock: () => null, languageForPath: () => 'text' };
+      return {
+        MarkdownText: () => null,
+        CodeBlock: () => null,
+        languageForPath: () => 'text',
+        ReferenceChip: ({ appearance, label }) => createElement('span', { 'data-ref-chip': appearance }, label),
+      };
     }
     return require(id);
   });
@@ -39,6 +44,7 @@ function register(plugin, extraCtx = {}) {
   const registrations = [];
   const lifetimes = [];
   const triggers = [];
+  const userTextRules = [];
   plugin.apply({
     sessions: { create: unexpected, retain: unexpected },
     effect: (fn) => fn(),
@@ -46,6 +52,14 @@ function register(plugin, extraCtx = {}) {
       registerSource(src) {
         triggers.push(src);
         return () => {};
+      },
+    },
+    uiConversation: {
+      userText: {
+        register(rule) {
+          userTextRules.push(rule);
+          return () => {};
+        },
       },
     },
     slots: {
@@ -64,24 +78,45 @@ function register(plugin, extraCtx = {}) {
       'conversation.session.header.actions',
       'conversation.chat.turnTail',
       'conversation.chat.user-actions',
+      'conversation.user.text.node',
     ],
   );
   for (const lifetime of lifetimes) lifetime.setup();
-  return { registrations, triggers };
+  return { registrations, triggers, userTextRules };
 }
 
 test('lazy factory loads with only host React and primitives externals', () => {
   const { plugin, requested } = load();
   assert.equal(typeof plugin.apply, 'function');
+  assert.ok(Array.isArray(plugin.inject), 'Cordis 4 client plugin inject must be a plain service-name array');
+  assert.ok(plugin.inject.includes('slots') && plugin.inject.includes('uiConversation'));
   assert.ok(requested.includes('react/jsx-runtime'));
 });
 
-test('registers main, session child, sidebar, return action, chat slots, and custom @ inputTrigger source', () => {
-  const { registrations, triggers } = register(load().plugin);
-  assert.equal(registrations.length, 6);
+test('registers main, session child, sidebar, return action, chat slots, inline chip renderer, and custom @ inputTrigger source', () => {
+  const { registrations, triggers, userTextRules } = register(load().plugin);
+  assert.equal(registrations.length, 7);
   assert.equal(triggers.length, 1);
   assert.equal(triggers[0].trigger, '@');
   assert.equal(triggers[0].name, 'TraceSpace');
+  assert.equal(userTextRules.length, 1);
+  assert.equal(userTextRules[0].id, 'tracespace');
+  const chipEntry = registrations.find((r) => r.options.name === 'conversation.user.text.node');
+  assert.equal(chipEntry.options.key, 'tracespace');
+  const chipHtml = renderToStaticMarkup(
+    createElement(chipEntry.component, {
+      node: {
+        id: 'tracespace',
+        start: 0,
+        end: 20,
+        data: { label: '主线（摘要）', ref: 'tracespace://branch-summary/b1', appearance: 'session' },
+      },
+      raw: '@[主线（摘要）](tracespace://branch-summary/b1)',
+      interactive: true,
+    }),
+  );
+  assert.match(chipHtml, /data-ref-chip="session"/);
+  assert.match(chipHtml, /主线（摘要）/);
   const [page, session, sidebar] = registrations.map((entry) => entry.options);
   assert.equal(page.name, 'main');
   assert.equal(page.key, 'tracespace');
@@ -94,7 +129,8 @@ test('initial page renders 3-column workbench with pinned 探索画布 tab and s
   const html = renderToStaticMarkup(createElement(registrations[0].component));
   assert.match(html, /TraceSpace/);
   assert.match(html, /探索画布/);
-  assert.match(html, /外层 · 对话分支拓扑/);
+  assert.match(html, /对话分支拓扑/);
+  assert.match(html, /分支详情/);
   assert.match(html, /<style>/);
 });
 

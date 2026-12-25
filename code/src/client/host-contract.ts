@@ -139,6 +139,7 @@ export interface WorkspaceSource {
 export interface WorkspaceFiles {
   list(sessionId: string, path: string, signal?: AbortSignal): Promise<{ entries: readonly { name: string; type: 'file' | 'directory' | 'other' }[]; truncated: boolean }>;
   read(sessionId: string, path: string, range: { offset: number; limit: number }, signal?: AbortSignal): Promise<{ text: string; eof: boolean }>;
+  watchChanges?(sessionId: string, onChange: () => void): () => void;
 }
 
 export interface MainSeatProps {
@@ -175,6 +176,20 @@ export interface InputTriggerCandidate {
   readonly hint?: string;
   readonly section?: string;
   readonly value?: string;
+  readonly drill?: boolean;
+}
+
+export interface UserTextRuleMatch {
+  readonly id: string;
+  readonly start: number;
+  readonly end: number;
+  readonly data: Record<string, unknown>;
+}
+
+export interface UserTextRule {
+  readonly id: string;
+  readonly order: number;
+  match(text: string, from: number): UserTextRuleMatch | undefined;
 }
 
 export interface InputTriggerPick {
@@ -206,24 +221,40 @@ export interface InputTriggerSource {
 export interface HostContext {
   sessions: HostSessions;
   get?(key: string): unknown;
+  inject?(deps: readonly string[], setup: (ctx: HostContext) => unknown): unknown;
   effect?(setup: () => (() => void)): unknown;
-  uiWorkspace?: { openSession(sessionId: string): void };
+  uiWorkspace?: {
+    openSession(sessionId: string): void;
+    pickDirectory?(): Promise<string | null>;
+  };
+  uiConversation?: {
+    userText?: {
+      register(rule: UserTextRule): () => void;
+    };
+  };
   inputTriggers?: { registerSource(source: InputTriggerSource): () => void };
   layout?: {
     selectPanel(id: string | null): void;
     toggleSidebar(): void;
     panelInfo?: { getSnapshot(): { activePanelId: string | null }; subscribe(listener: () => void): () => void };
   };
-  workspaces?: { list: WorkspaceSource };
+  workspaces?: {
+    list: WorkspaceSource;
+    create?(input: { path: string }): Promise<HostWorkspace>;
+  };
   remote?: {
     $mount?: (contribution: unknown) => Promise<() => void>;
     tracespace?: {
       exchange(request: string): Promise<{ ok: true; value: string } | { ok: false; error: { message?: string } }>;
     };
     workspaceFiles?: {
-      [K in keyof WorkspaceFiles]: (
-        ...args: Parameters<WorkspaceFiles[K]>
-      ) => Promise<{ ok: true; value: Awaited<ReturnType<WorkspaceFiles[K]>> } | { ok: false; error: { message?: string; code?: string } }>;
+      list: (
+        ...args: Parameters<WorkspaceFiles['list']>
+      ) => Promise<{ ok: true; value: Awaited<ReturnType<WorkspaceFiles['list']>> } | { ok: false; error: { message?: string; code?: string } }>;
+      read: (
+        ...args: Parameters<WorkspaceFiles['read']>
+      ) => Promise<{ ok: true; value: Awaited<ReturnType<WorkspaceFiles['read']>> } | { ok: false; error: { message?: string; code?: string } }>;
+      changes?: unknown;
     };
   };
   slots: {
@@ -235,6 +266,7 @@ export interface HostContext {
         | 'conversation.chat.turnTail'
         | 'conversation.chat.user-actions'
         | 'conversation.chat.aside'
+        | 'conversation.user.text.node'
         | typeof SESSION_SLOT,
       setup: () => unknown,
     ): unknown;
@@ -262,6 +294,10 @@ export interface HostContext {
     register(
       options: { name: 'conversation.chat.aside'; id?: string; order?: number },
       component: ComponentType<ChatAsideSlotProps>,
+    ): unknown;
+    register(
+      options: { name: 'conversation.user.text.node'; key: string; priority?: number },
+      component: ComponentType<any>,
     ): unknown;
   };
 }

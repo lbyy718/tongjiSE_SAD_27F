@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   branchStatusLabel,
+  plainExcerpt,
   type Branch,
+  type CrossRef,
   type DocumentRecord,
   type ForkProposal,
   type StarredTurn,
 } from '../domain';
 import type { ProjectApi } from '../project-api';
+import {
+  encodeTraceSpaceRef,
+  formatTraceSpaceMention,
+  parseTraceSpaceRefUri,
+  resolveTraceSpaceRefLabel,
+} from '../tracespace-ref';
 import { RunConversation, statusLabel } from './Conversation';
 import { FileBrowser, type SearchJumpTarget, type SidePanelTab } from './FileBrowser';
 import type { HostSessions, HostWorkspace, MainSeatProps, WorkspaceFiles, WorkspaceSource } from './host-contract';
@@ -19,6 +27,16 @@ import { DocumentTabView } from './workspace/DocumentTabView';
 import { InnerBranchCanvas } from './workspace/InnerBranchCanvas';
 import { OuterBranchCanvas } from './workspace/OuterBranchCanvas';
 import type { SessionStatus, WorkspaceRepo } from './workspace';
+import {
+  defaultWorkspaceViewState,
+  loadPersistedWorkspaceStates,
+  PINNED_CANVAS_TAB,
+  pruneViewStateForProject,
+  savePersistedWorkspaceStates,
+  type CenterTab,
+  type PaneId,
+  type WorkspaceViewState,
+} from './workspace-view-state';
 import styles from './styles.css?inline';
 
 export interface HostBridge {
@@ -26,6 +44,7 @@ export interface HostBridge {
   seat: MainSeatProps;
   projectApi?: ProjectApi;
   workspaces?: WorkspaceSource;
+  addWorkspace?: () => Promise<HostWorkspace | null>;
   files?: WorkspaceFiles;
   returns?: { getSessionId(): string | undefined; subscribe(listener: () => void): () => void };
   openNative?: (sessionId: string) => void;
@@ -35,33 +54,54 @@ export interface HostBridge {
   scrollToTurn?: (sessionId: string, turn: number, seq?: number) => void;
 }
 
-type CenterTab =
-  | { id: 'canvas'; kind: 'canvas'; title: string }
-  | { id: string; kind: 'inner'; branchId: string; title: string }
-  | { id: string; kind: 'doc'; docId: string; title: string; initialMode?: 'read' | 'edit' | 'diff'; fromVer?: number; toVer?: number }
-  | { id: string; kind: 'preview'; path: string; title: string; text: string }
-  | { id: string; kind: 'compare'; branchAId: string; branchBId: string; title: string };
-
-type PaneId = 'left' | 'right';
-
-const PINNED_CANVAS_TAB: CenterTab = { id: 'canvas', kind: 'canvas', title: '探索画布' };
-
 export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
-  const [workspaces, setWorkspaces] = useState<readonly HostWorkspace[]>(() => host?.workspaces?.getSnapshot().items ?? []);
-  const [workspaceId, setWorkspaceId] = useState<string>(() => host?.workspaces?.getSnapshot().items[0]?.workspaceId ?? '');
+  const initialBootstrapRef = useRef<{
+    workspaces: readonly HostWorkspace[];
+    workspaceId: string;
+    lastWorkspaceId?: string;
+    viewStates: Map<string, WorkspaceViewState>;
+    initialState: WorkspaceViewState;
+  } | null>(null);
+  if (!initialBootstrapRef.current) {
+    const persisted = loadPersistedWorkspaceStates();
+    const initialWorkspaces = host?.workspaces?.getSnapshot().items ?? [];
+    const initialWorkspaceId =
+      persisted.lastWorkspaceId && initialWorkspaces.some((w) => w.workspaceId === persisted.lastWorkspaceId)
+        ? persisted.lastWorkspaceId
+        : initialWorkspaces[0]?.workspaceId ?? '';
+    const viewStates = new Map<string, WorkspaceViewState>(Object.entries(persisted.byWorkspace));
+    const initialState =
+      (initialWorkspaceId ? viewStates.get(initialWorkspaceId) : undefined) ?? defaultWorkspaceViewState();
+    initialBootstrapRef.current = {
+      workspaces: initialWorkspaces,
+      workspaceId: initialWorkspaceId,
+      lastWorkspaceId: persisted.lastWorkspaceId,
+      viewStates,
+      initialState,
+    };
+  }
+  const boot = initialBootstrapRef.current;
+
+  const [workspaces, setWorkspaces] = useState<readonly HostWorkspace[]>(() => boot.workspaces);
+  const [workspaceId, setWorkspaceId] = useState<string>(() => boot.workspaceId);
+  const [localBootstrapSessions, setLocalBootstrapSessions] = useState<Record<string, string>>({});
+  const [addingWorkspace, setAddingWorkspace] = useState(false);
   const [sideTab, setSideTab] = useState<SidePanelTab>('files');
   const [sideOpen, setSideOpen] = useState(true);
-  const [leftTabs, setLeftTabs] = useState<CenterTab[]>([PINNED_CANVAS_TAB]);
-  const [leftActiveId, setLeftActiveId] = useState('canvas');
-  const [rightTabs, setRightTabs] = useState<CenterTab[]>([]);
-  const [rightActiveId, setRightActiveId] = useState('');
-  const [focusedPane, setFocusedPane] = useState<PaneId>('left');
-  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [leftTabs, setLeftTabs] = useState<CenterTab[]>(() => boot.initialState.leftTabs);
+  const [leftActiveId, setLeftActiveId] = useState(() => boot.initialState.leftActiveId);
+  const [rightTabs, setRightTabs] = useState<CenterTab[]>(() => boot.initialState.rightTabs);
+  const [rightActiveId, setRightActiveId] = useState(() => boot.initialState.rightActiveId);
+  const [focusedPane, setFocusedPane] = useState<PaneId>(() => boot.initialState.focusedPane);
+  const [splitRatio, setSplitRatio] = useState(() => boot.initialState.splitRatio);
   const [dragTab, setDragTab] = useState<{ tabId: string; fromPane: PaneId } | undefined>(undefined);
   const [dropIndicator, setDropIndicator] = useState<{ pane: PaneId; targetId: string; side: 'before' | 'after' } | undefined>(undefined);
-  const [hideArchived, setHideArchived] = useState(false);
-  const [selectedRootIds, setSelectedRootIds] = useState<string[] | null>(null);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [hideArchived, setHideArchived] = useState(() => boot.initialState.hideArchived);
+  const [selectedRootIds, setSelectedRootIds] = useState<string[] | null>(() => boot.initialState.selectedRootIds);
+  const [compareIds, setCompareIds] = useState<string[]>(() => boot.initialState.compareIds);
+  const [fileExpanded, setFileExpanded] = useState<string[]>(() => boot.initialState.fileExpanded);
+  const [fileScope, setFileScope] = useState<'all' | 'branch'>(() => boot.initialState.fileScope);
+  const [preferredBranchId, setPreferredBranchId] = useState<string>(() => boot.initialState.branchId);
   const [sessionStatuses, setSessionStatuses] = useState<Record<string, SessionStatus>>({});
   const [toast, setToast] = useState<{ kind: 'info' | 'error'; text: string } | undefined>(undefined);
   const [newBranchModal, setNewBranchModal] = useState<{ title: string; summary: string; viewMode: 'solo' | 'all' } | undefined>(undefined);
@@ -75,12 +115,25 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     draftText: string;
     newTitle: string;
   } | undefined>(undefined);
-  const [snapshotModal, setSnapshotModal] = useState<{ branch: Branch; turn: number } | undefined>(undefined);
+  const [snapshotModal, setSnapshotModal] = useState<{ branchId: string; turn: number } | undefined>(undefined);
   const [newDocModal, setNewDocModal] = useState<{ path: string; content: string } | undefined>(undefined);
+  const [deleteBranchModal, setDeleteBranchModal] = useState<{ branchId: string; title: string } | undefined>(undefined);
+  const [refPreviewModal, setRefPreviewModal] = useState<{ ref: string } | undefined>(undefined);
+  const [modalSubmitting, setModalSubmitting] = useState(false);
+  const [jumpBackStack, setJumpBackStack] = useState<Array<{ branchId: string; title: string }>>([]);
   const [retryKey, setRetryKey] = useState(0);
 
+  const viewStatesRef = useRef<Map<string, WorkspaceViewState>>(boot.viewStates);
+  const activeWsRef = useRef<string>(boot.workspaceId);
+  const lastSavedWsIdRef = useRef<string | undefined>(boot.lastWorkspaceId);
+  const latestViewRef = useRef<WorkspaceViewState>(boot.initialState);
+  const pendingReturnSessionRef = useRef<string | undefined>(undefined);
   const insertTextRef = useRef<((text: string) => boolean) | undefined>(undefined);
   const splitWrapRef = useRef<HTMLDivElement>(null);
+  const leftTabbarRef = useRef<HTMLDivElement>(null);
+  const rightTabbarRef = useRef<HTMLDivElement>(null);
+  const openNonceRef = useRef(0);
+  const splitCleanupRef = useRef<(() => void) | undefined>(undefined);
 
   const notifyInfo = useCallback((text: string) => setToast({ kind: 'info', text }), []);
   const notifyError = useCallback((text: string) => setToast({ kind: 'error', text }), []);
@@ -91,27 +144,189 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  useEffect(() => {
-    if (!host?.workspaces) return;
-    const sync = () => {
-      const items = host.workspaces!.getSnapshot().items;
-      setWorkspaces(items);
-      setWorkspaceId((cur) => (items.some((w) => w.workspaceId === cur) ? cur : items[0]?.workspaceId ?? ''));
-    };
-    sync();
-    return host.workspaces.subscribe(sync);
-  }, [host?.workspaces]);
-
   const currentWorkspace = useMemo(
     () => workspaces.find((w) => w.workspaceId === workspaceId) ?? workspaces[0],
     [workspaces, workspaceId],
   );
 
   // Pick a live sessionId in this workspace to bootstrap host RPC reads
-  const bootstrapSessionId = currentWorkspace?.sessionIds[0];
+  const bootstrapSessionId = currentWorkspace?.sessionIds[0] ?? (workspaceId ? localBootstrapSessions[workspaceId] : undefined);
 
-  const store = useProject(host?.projectApi, bootstrapSessionId, notifyError);
-  const { project, diskStatuses, location, branchId, setBranchId, branch, busy, saveError, saveErrorText } = store;
+  const store = useProject(host?.projectApi, bootstrapSessionId, notifyError, preferredBranchId, host?.files?.watchChanges);
+  const { project, diskStatuses, location, branchId, setBranchId, branch, busy, saveError, saveErrorText, isSessionLoaded } = store;
+
+  // Close open modals on Escape key
+  useEffect(() => {
+    const anyModal = Boolean(rewriteModal || snapshotModal || newDocModal || newBranchModal || deleteBranchModal || refPreviewModal);
+    if (!anyModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteBranchModal) setDeleteBranchModal(undefined);
+      else if (refPreviewModal) setRefPreviewModal(undefined);
+      else if (snapshotModal) setSnapshotModal(undefined);
+      else if (rewriteModal) setRewriteModal(undefined);
+      else if (newDocModal) setNewDocModal(undefined);
+      else if (newBranchModal) setNewBranchModal(undefined);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [rewriteModal, snapshotModal, newDocModal, newBranchModal, deleteBranchModal, refPreviewModal]);
+
+  // Clean up split-divider window listeners if App unmounts mid-drag
+  useEffect(() => () => splitCleanupRef.current?.(), []);
+
+  // Auto-scroll newly activated tab into view in each pane's tab bar
+  useEffect(() => {
+    const el = leftTabbarRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [leftActiveId, leftTabs.length]);
+
+  useEffect(() => {
+    const el = rightTabbarRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [rightActiveId, rightTabs.length]);
+
+  // Keep latest view snapshot ref up-to-date for synchronous workspace switching
+  const effectiveSavedBranchId = !bootstrapSessionId || isSessionLoaded ? branchId : preferredBranchId;
+  latestViewRef.current = {
+    leftTabs,
+    leftActiveId,
+    rightTabs,
+    rightActiveId,
+    focusedPane,
+    splitRatio,
+    branchId: effectiveSavedBranchId,
+    selectedRootIds,
+    hideArchived,
+    compareIds,
+    fileExpanded,
+    fileScope,
+  };
+
+  const persistAllViewStates = useCallback((lastId?: string) => {
+    savePersistedWorkspaceStates({
+      version: 1,
+      lastWorkspaceId: lastId ?? (activeWsRef.current || lastSavedWsIdRef.current),
+      byWorkspace: Object.fromEntries(viewStatesRef.current.entries()),
+    });
+  }, []);
+
+  const switchWorkspace = useCallback(
+    (nextWsId: string, options?: { savePrevious?: boolean }) => {
+      const prevWsId = activeWsRef.current;
+      if (prevWsId === nextWsId) return;
+      if (options?.savePrevious !== false && prevWsId) {
+        viewStatesRef.current.set(prevWsId, latestViewRef.current);
+      }
+      activeWsRef.current = nextWsId;
+      if (nextWsId) lastSavedWsIdRef.current = nextWsId;
+
+      const nextState = (nextWsId ? viewStatesRef.current.get(nextWsId) : undefined) ?? defaultWorkspaceViewState();
+      setWorkspaceId(nextWsId);
+      setLeftTabs(nextState.leftTabs);
+      setLeftActiveId(nextState.leftActiveId);
+      setRightTabs(nextState.rightTabs);
+      setRightActiveId(nextState.rightActiveId);
+      setFocusedPane(nextState.focusedPane);
+      setSplitRatio(nextState.splitRatio);
+      setSelectedRootIds(nextState.selectedRootIds);
+      setHideArchived(nextState.hideArchived);
+      setCompareIds(nextState.compareIds);
+      setFileExpanded(nextState.fileExpanded);
+      setFileScope(nextState.fileScope);
+      setPreferredBranchId(nextState.branchId);
+      setNewBranchModal(undefined);
+      setRewriteModal(undefined);
+      setSnapshotModal(undefined);
+      setNewDocModal(undefined);
+      setDeleteBranchModal(undefined);
+      setRefPreviewModal(undefined);
+      setJumpBackStack([]);
+      persistAllViewStates(nextWsId || lastSavedWsIdRef.current);
+    },
+    [persistAllViewStates],
+  );
+
+  useEffect(() => {
+    if (!host?.workspaces) return;
+    const sync = () => {
+      const items = host.workspaces!.getSnapshot().items;
+      setWorkspaces(items);
+      const cur = activeWsRef.current;
+      if (cur && items.some((w) => w.workspaceId === cur)) return;
+      const savedLast = lastSavedWsIdRef.current;
+      const nextWsId =
+        savedLast && items.some((w) => w.workspaceId === savedLast)
+          ? savedLast
+          : items[0]?.workspaceId ?? '';
+      if (nextWsId !== cur) {
+        switchWorkspace(nextWsId, { savePrevious: Boolean(cur && items.some((w) => w.workspaceId === cur)) });
+      }
+    };
+    sync();
+    return host.workspaces.subscribe(sync);
+  }, [host?.workspaces, switchWorkspace]);
+
+  // Persist current workspace view state whenever it changes
+  useEffect(() => {
+    if (!workspaceId || activeWsRef.current !== workspaceId) return;
+    const snapshot: WorkspaceViewState = {
+      leftTabs,
+      leftActiveId,
+      rightTabs,
+      rightActiveId,
+      focusedPane,
+      splitRatio,
+      branchId: effectiveSavedBranchId,
+      selectedRootIds,
+      hideArchived,
+      compareIds,
+      fileExpanded,
+      fileScope,
+    };
+    viewStatesRef.current.set(workspaceId, snapshot);
+    persistAllViewStates(workspaceId);
+  }, [
+    workspaceId,
+    leftTabs,
+    leftActiveId,
+    rightTabs,
+    rightActiveId,
+    focusedPane,
+    splitRatio,
+    effectiveSavedBranchId,
+    selectedRootIds,
+    hideArchived,
+    compareIds,
+    fileExpanded,
+    fileScope,
+    persistAllViewStates,
+  ]);
+
+  // Keep preferredBranchId aligned once the workspace's project has loaded
+  useEffect(() => {
+    if (isSessionLoaded && branchId && branchId !== preferredBranchId) {
+      setPreferredBranchId(branchId);
+    }
+  }, [isSessionLoaded, branchId, preferredBranchId]);
+
+  // Prune tabs/filters pointing to deleted docs or branches once the active workspace's project has finished loading
+  useEffect(() => {
+    if (!isSessionLoaded) return;
+    const pruned = pruneViewStateForProject(latestViewRef.current, project);
+    const sameTabs = (a: readonly CenterTab[], b: readonly CenterTab[]) =>
+      a.length === b.length && a.every((t, i) => t.id === b[i]?.id);
+    const sameList = (a: readonly string[] | null, b: readonly string[] | null) =>
+      a === b || (a !== null && b !== null && a.length === b.length && a.every((v, i) => v === b[i]));
+
+    if (!sameTabs(leftTabs, pruned.leftTabs)) setLeftTabs(pruned.leftTabs);
+    if (leftActiveId !== pruned.leftActiveId) setLeftActiveId(pruned.leftActiveId);
+    if (!sameTabs(rightTabs, pruned.rightTabs)) setRightTabs(pruned.rightTabs);
+    if (rightActiveId !== pruned.rightActiveId) setRightActiveId(pruned.rightActiveId);
+    if (focusedPane !== pruned.focusedPane) setFocusedPane(pruned.focusedPane);
+    if (!sameList(compareIds, pruned.compareIds)) setCompareIds(pruned.compareIds);
+    if (!sameList(selectedRootIds, pruned.selectedRootIds)) setSelectedRootIds(pruned.selectedRootIds);
+  }, [isSessionLoaded, project, leftTabs, leftActiveId, rightTabs, rightActiveId, focusedPane, compareIds, selectedRootIds]);
 
   // Handle explicit return from DSH native session header ("在 TraceSpace 中打开")
   useEffect(() => {
@@ -119,12 +334,26 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     const handle = () => {
       const targetSession = host.returns?.getSessionId();
       if (!targetSession) return;
+      const targetWs = workspaces.find((w) => w.sessionIds.includes(targetSession));
+      if (targetWs && targetWs.workspaceId !== activeWsRef.current) {
+        pendingReturnSessionRef.current = targetSession;
+        switchWorkspace(targetWs.workspaceId);
+        return;
+      }
       const found = project.branches.find((b) => b.sessionId === targetSession);
       if (found) setBranchId(found.id);
     };
     handle();
     return host.returns.subscribe(handle);
-  }, [host?.returns, project.branches, setBranchId]);
+  }, [host?.returns, workspaces, project.branches, setBranchId, switchWorkspace]);
+
+  useEffect(() => {
+    const pendingSession = pendingReturnSessionRef.current;
+    if (!pendingSession || !isSessionLoaded) return;
+    const found = project.branches.find((b) => b.sessionId === pendingSession);
+    pendingReturnSessionRef.current = undefined;
+    if (found) setBranchId(found.id);
+  }, [isSessionLoaded, project.branches, setBranchId]);
 
   const activeSessionId = branch?.sessionId ?? bootstrapSessionId;
   const fileListSessionId = useMemo(() => {
@@ -188,22 +417,18 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   function closeTab(pane: PaneId, id: string) {
     if (id === 'canvas') return;
     if (pane === 'left') {
-      setLeftTabs((prev) => {
-        const next = prev.filter((t) => t.id !== id);
-        if (leftActiveId === id) setLeftActiveId(next.at(-1)?.id ?? 'canvas');
-        return next;
-      });
+      const next = leftTabs.filter((t) => t.id !== id);
+      setLeftTabs(next);
+      if (leftActiveId === id) setLeftActiveId(next.at(-1)?.id ?? 'canvas');
     } else {
-      setRightTabs((prev) => {
-        const next = prev.filter((t) => t.id !== id);
-        if (next.length === 0) {
-          setRightActiveId('');
-          setFocusedPane('left');
-        } else if (rightActiveId === id) {
-          setRightActiveId(next.at(-1)?.id ?? '');
-        }
-        return next;
-      });
+      const next = rightTabs.filter((t) => t.id !== id);
+      setRightTabs(next);
+      if (next.length === 0) {
+        setRightActiveId('');
+        setFocusedPane('left');
+      } else if (rightActiveId === id) {
+        setRightActiveId(next.at(-1)?.id ?? '');
+      }
     }
   }
 
@@ -287,7 +512,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       openInnerTab(branch.id, 'right');
       return;
     }
-    notifyInfo('请先打开一个文档或分支内层后再开启分屏。');
+    notifyInfo('请先打开一个文档或分支详情后再开启分屏。');
   }
 
   function handleMergeSplit() {
@@ -328,6 +553,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   function openDocTab(docId: string, initialMode: 'read' | 'edit' | 'diff' = 'read', fromVer?: number, toVer?: number) {
     const doc = project.documents.find((d) => d.id === docId);
     if (!doc) return;
+    const openNonce = ++openNonceRef.current;
     openOrFocusTab({
       id: `doc:${doc.id}`,
       kind: 'doc',
@@ -336,6 +562,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       initialMode,
       fromVer,
       toVer,
+      openNonce,
     });
   }
 
@@ -348,26 +575,49 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     });
   }
 
+  async function handleAddWorkspace() {
+    if (!host?.addWorkspace || addingWorkspace) return;
+    setAddingWorkspace(true);
+    try {
+      const created = await host.addWorkspace();
+      if (!created) return;
+      setWorkspaces((prev) =>
+        prev.some((w) => w.workspaceId === created.workspaceId) ? prev : [...prev, created],
+      );
+      switchWorkspace(created.workspaceId);
+      notifyInfo(`已切换到工作区「${created.title || created.path}」`);
+    } catch (cause) {
+      notifyError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAddingWorkspace(false);
+    }
+  }
+
   async function submitNewMainBranch() {
-    if (!newBranchModal) return;
+    if (!newBranchModal || modalSubmitting) return;
+    setModalSubmitting(true);
     try {
       let sid: string;
       const title = newBranchModal.title.trim() || `探索主线 ${project.branches.length + 1}`;
       const summary = newBranchModal.summary.trim() || '新建独立探索主线';
       const viewMode = newBranchModal.viewMode;
       if (host?.sessions) {
-        if (!currentWorkspace) throw new Error('请先在 DSH 中打开一个工作区。');
+        if (!currentWorkspace) throw new Error('请先在 TraceSpace 或 DSH 中打开一个工作区。');
         sid = await host.sessions.create({ workspaceId: currentWorkspace.workspaceId, cwd: currentWorkspace.path });
+        setLocalBootstrapSessions((prev) => ({ ...prev, [currentWorkspace.workspaceId]: sid }));
         await host.renameSession?.(sid, `[TraceSpace] ${title}`).catch(() => {});
       } else {
         sid = `preview-session-${Date.now()}`;
       }
-      const nextProject = await store.execute({
-        type: 'branch.create',
-        sessionId: sid,
-        title,
-        summary,
-      });
+      const nextProject = await store.execute(
+        {
+          type: 'branch.create',
+          sessionId: sid,
+          title,
+          summary,
+        },
+        host?.sessions ? sid : undefined,
+      );
       const created = nextProject.branches.at(-1);
       setNewBranchModal(undefined);
       if (created) {
@@ -382,6 +632,8 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       notifyInfo(viewMode === 'solo' ? `已创建新主线「${title}」并切换至独立主题视图` : `已创建新主线「${title}」`);
     } catch (cause) {
       notifyError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setModalSubmitting(false);
     }
   }
 
@@ -433,7 +685,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   );
 
   async function confirmRewriteAndFork() {
-    if (!rewriteModal) return;
+    if (!rewriteModal || modalSubmitting) return;
     const sourceBranch = project.branches.find((b) => b.id === rewriteModal.branchId);
     if (!sourceBranch) return;
     const nextPrompt = rewriteModal.draftText.trim();
@@ -441,14 +693,20 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       notifyError('请输入改写后的新提问内容。');
       return;
     }
+    setModalSubmitting(true);
     try {
+      const turnNum = rewriteModal.turn ?? 1;
+      const priorSnap = turnNum > 1
+        ? sourceBranch.turnSnapshots.find((s) => s.turn === turnNum - 1)
+        : undefined;
+      const effectivePrevSeq = rewriteModal.prevSeq ?? priorSnap?.seq;
       const title = rewriteModal.newTitle.trim() || `${sourceBranch.title} · 改写分支`;
       let childSessionId: string;
-      const isFirstTurn = (rewriteModal.turn ?? 1) <= 1 || rewriteModal.prevSeq === undefined;
+      const isFirstTurn = turnNum <= 1 || effectivePrevSeq === undefined;
       if (!isFirstTurn && host?.sessions?.fork) {
         childSessionId = await host.sessions.fork({
           sessionId: sourceBranch.sessionId,
-          atSeq: rewriteModal.prevSeq,
+          atSeq: effectivePrevSeq,
         });
         await host.renameSession?.(childSessionId, `[TraceSpace] ${title}`).catch(() => {});
       } else if (host?.sessions) {
@@ -459,19 +717,29 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         childSessionId = `preview-rewrite-${Date.now()}`;
       }
 
-      const priorSnap = rewriteModal.turn && rewriteModal.turn > 1
-        ? sourceBranch.turnSnapshots.find((s) => s.turn === rewriteModal.turn! - 1)
-        : undefined;
-      const docLocks = priorSnap?.docLocks ?? sourceBranch.docLocks;
+      // Rewriting Turn 1 must NOT inherit later turns' docLocks; use parent fork snapshot if forked, else empty.
+      let docLocks: Record<string, number>;
+      if (turnNum <= 1) {
+        const parentOfSource = sourceBranch.parentId
+          ? project.branches.find((b) => b.id === sourceBranch.parentId)
+          : undefined;
+        const parentForkSnap =
+          parentOfSource && sourceBranch.forkTurn !== undefined
+            ? parentOfSource.turnSnapshots.find((s) => s.turn === sourceBranch.forkTurn)
+            : undefined;
+        docLocks = parentForkSnap ? { ...parentForkSnap.docLocks } : {};
+      } else {
+        docLocks = priorSnap ? { ...priorSnap.docLocks } : { ...sourceBranch.docLocks };
+      }
 
       const nextProject = await store.execute({
         type: 'branch.create',
         sessionId: childSessionId,
         title,
-        summary: `改写第 ${rewriteModal.turn ?? 1} 轮提问开启新分支`,
+        summary: `改写第 ${turnNum} 轮提问开启新分支`,
         parentId: sourceBranch.id,
-        forkTurn: rewriteModal.turn ?? 1,
-        forkAtSeq: rewriteModal.prevSeq,
+        forkTurn: turnNum,
+        forkAtSeq: effectivePrevSeq,
         forkKind: 'rewrite',
         docLocks,
       });
@@ -487,22 +755,18 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       }
     } catch (cause) {
       notifyError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setModalSubmitting(false);
     }
   }
 
-  function insertMentionIntoComposer(
-    text: string,
-    crossRef?: { targetBranchId: string; kind: 'branch-summary' | 'branch-full' | 'turn' | 'doc-version'; label: string; turn?: number; docId?: string; versionNumber?: number },
-  ) {
+  function insertMentionIntoComposer(text: string) {
     const ok = insertTextRef.current?.(`${text} `);
     if (ok) {
       notifyInfo(`已将引用插入右侧输入框：${text}`);
     } else if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(text).catch(() => {});
       notifyInfo(`已复制引用（可直接粘贴到输入框）：${text}`);
-    }
-    if (crossRef && branch && crossRef.targetBranchId !== branch.id) {
-      void store.execute({ type: 'branch.addCrossRef', branchId: branch.id, ...crossRef }).catch(() => {});
     }
   }
 
@@ -515,31 +779,53 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   }
 
   function handleCiteDoc(doc: DocumentRecord, versionNumber: number) {
-    const label = `@${doc.path}@v${versionNumber}`;
-    insertMentionIntoComposer(label);
+    const display = `${doc.title}@v${versionNumber}`;
+    const ref = encodeTraceSpaceRef({ kind: 'doc', docId: doc.id, path: doc.path, versionNumber, label: display });
+    insertMentionIntoComposer(formatTraceSpaceMention(display, ref));
   }
 
   function handleCiteStar(sourceBranch: Branch, star: StarredTurn) {
-    const label = `@[${sourceBranch.title}#${star.turn}★ ${star.starTitle}]`;
-    insertMentionIntoComposer(label, {
-      targetBranchId: sourceBranch.id,
-      kind: 'turn',
+    const display = `${sourceBranch.title}#${star.turn}★ ${star.starTitle}`;
+    const ref = encodeTraceSpaceRef({
+      kind: 'star',
+      branchId: sourceBranch.id,
       turn: star.turn,
-      label: `${sourceBranch.title} #${star.turn} ★ ${star.starTitle}`,
+      starTitle: star.starTitle,
+      label: display,
     });
+    insertMentionIntoComposer(formatTraceSpaceMention(display, ref));
   }
 
   const jumpToBranchTurn = useCallback(
     (targetBranchId: string, turn: number, seq?: number) => {
       const target = project.branches.find((b) => b.id === targetBranchId);
       if (!target) return;
+      if (branch && branch.id !== target.id) {
+        setJumpBackStack((prev) => {
+          const filtered = prev.filter((item) => item.branchId !== target.id);
+          if (filtered.at(-1)?.branchId === branch.id) return filtered;
+          return [...filtered.slice(-9), { branchId: branch.id, title: branch.title }];
+        });
+      }
       setBranchId(target.id);
       window.setTimeout(() => {
         host?.scrollToTurn?.(target.sessionId, turn, seq);
       }, 120);
     },
-    [project.branches, setBranchId, host],
+    [project.branches, branch, setBranchId, host],
   );
+
+  function handleJumpBack() {
+    for (let i = jumpBackStack.length - 1; i >= 0; i--) {
+      const entry = jumpBackStack[i];
+      if (entry.branchId !== branchId && project.branches.some((b) => b.id === entry.branchId)) {
+        setBranchId(entry.branchId);
+        setJumpBackStack(jumpBackStack.slice(0, i));
+        return;
+      }
+    }
+    setJumpBackStack([]);
+  }
 
   // Register cross-slot action handlers
   useEffect(() => {
@@ -568,37 +854,44 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           .execute({ type: 'branch.toggleStar', branchId: br.id, turn, seq, messageId, question, answer })
           .catch((err) => notifyError(err instanceof Error ? err.message : String(err)));
       },
-      citeTurn: (sid, turn, starTitle, snippet) => {
+      citeTurn: (sid, turn) => {
         const br = project.branches.find((b) => b.sessionId === sid);
         if (!br) return;
-        const tag = starTitle ? `@[${br.title}#${turn}★ ${starTitle}]` : `@[${br.title}#${turn}]`;
-        const full = snippet ? `${tag}（${snippet.slice(0, 80)}）` : tag;
-        insertMentionIntoComposer(full);
+        const existingStar = br.starredTurns.find((s) => s.turn === turn);
+        if (existingStar) {
+          handleCiteStar(br, existingStar);
+          return;
+        }
+        const label = `${br.title}#${turn}`;
+        const ref = encodeTraceSpaceRef({ kind: 'turn', branchId: br.id, turn, label });
+        insertMentionIntoComposer(formatTraceSpaceMention(label, ref));
       },
       openTurnSnapshot: (sid, turn) => {
         const br = project.branches.find((b) => b.sessionId === sid);
-        if (br) setSnapshotModal({ branch: br, turn });
+        if (br) setSnapshotModal({ branchId: br.id, turn });
       },
       acceptForkProposal: (sid, proposal: ForkProposal) => {
         void handleForkFromTurn(sid, proposal.turn, proposal.seq, proposal.suggestedTitle).then((createdId) => {
           const br = project.branches.find((b) => b.sessionId === sid);
           if (br && createdId) {
-            void store.execute({ type: 'branch.resolveForkProposal', branchId: br.id, proposalId: proposal.id, acceptedBranchId: createdId }).catch(() => {});
+            void store
+              .execute({ type: 'branch.resolveForkProposal', branchId: br.id, proposalId: proposal.id, acceptedBranchId: createdId })
+              .catch((err) => notifyError(err instanceof Error ? err.message : String(err)));
           }
         });
       },
       dismissForkProposal: (sid, proposalId) => {
         const br = project.branches.find((b) => b.sessionId === sid);
         if (!br) return;
-        void store.execute({ type: 'branch.resolveForkProposal', branchId: br.id, proposalId, dismissed: true }).catch(() => {});
-      },
-      recordCrossRef: (sid, ref) => {
-        const br = project.branches.find((b) => b.sessionId === sid);
-        if (!br || ref.targetBranchId === br.id) return;
-        void store.execute({ type: 'branch.addCrossRef', branchId: br.id, ...ref }).catch(() => {});
+        void store
+          .execute({ type: 'branch.resolveForkProposal', branchId: br.id, proposalId, dismissed: true })
+          .catch((err) => notifyError(err instanceof Error ? err.message : String(err)));
       },
       openDocReference: (docId, versionNumber) => {
         openDocTab(docId, 'read', undefined, versionNumber);
+      },
+      previewReference: (ref) => {
+        setRefPreviewModal({ ref });
       },
       jumpToBranchTurn,
       scrollSessionToTurn: (sid, turn, seq) => {
@@ -649,7 +942,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
 
   function handleJumpSearch(target: SearchJumpTarget) {
     if (target.kind === 'doc' && target.docId) {
-      openDocTab(target.docId, 'read');
+      openDocTab(target.docId, 'read', undefined, target.versionNumber);
       return;
     }
     if (target.branchId) {
@@ -660,6 +953,33 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       } else if (target.turn) {
         jumpToBranchTurn(target.branchId, target.turn, target.seq);
       }
+    }
+  }
+
+  function handleJumpToCrossRef(ref: CrossRef) {
+    if (ref.kind === 'doc-version' && ref.docId) {
+      openDocTab(ref.docId, 'read', undefined, ref.versionNumber);
+      return;
+    }
+    ensureBranchRootVisible(ref.targetBranchId);
+    jumpToBranchTurn(ref.targetBranchId, ref.turn ?? 1);
+  }
+
+  async function confirmDeleteBranch() {
+    if (!deleteBranchModal || modalSubmitting) return;
+    const id = deleteBranchModal.branchId;
+    setModalSubmitting(true);
+    try {
+      await store.execute({ type: 'branch.delete', branchId: id });
+      setCompareIds((prev) => prev.filter((item) => item !== id));
+      setJumpBackStack((prev) => prev.filter((item) => item.branchId !== id));
+      closeTabEverywhere(`inner:${id}`);
+      setDeleteBranchModal(undefined);
+      notifyInfo('已删除分支记录（磁盘文件不受影响）');
+    } catch (cause) {
+      notifyError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setModalSubmitting(false);
     }
   }
 
@@ -674,12 +994,17 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   }
 
   async function submitNewDoc() {
-    if (!newDocModal) return;
+    if (!newDocModal || modalSubmitting) return;
     const cleanPath = newDocModal.path.trim();
     if (!cleanPath) {
       notifyError('请填写工作区相对路径，例如 docs/summary.md');
       return;
     }
+    if (host && !bootstrapSessionId) {
+      notifyError('当前工作区尚无会话，请先新建首条主线对话后再创建文档。');
+      return;
+    }
+    setModalSubmitting(true);
     try {
       const next = await store.createDoc({
         path: cleanPath,
@@ -687,12 +1012,14 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         branchId: branch?.id,
         note: '在 TraceSpace 中新建并落盘',
       });
-      const created = next.documents.find((d) => d.path === cleanPath.replace(/\\/g, '/'));
+      const created = next.documents.find((d) => d.path === cleanPath.replace(/\\/g, '/').replace(/^\.\//, ''));
       setNewDocModal(undefined);
       notifyInfo(`已落盘创建文档：${cleanPath}`);
       if (created) openDocTab(created.id, 'read');
     } catch (cause) {
       notifyError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setModalSubmitting(false);
     }
   }
 
@@ -714,6 +1041,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     <aside className="ts-col-side">
       <FileBrowser
         activeTab={sideTab}
+        workspaceKey={workspaceId}
         seat={host?.seat}
         files={host?.files}
         sessionId={fileListSessionId}
@@ -722,9 +1050,13 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         diskStatuses={diskStatuses}
         activeBranch={branch}
         location={location}
+        expanded={fileExpanded}
+        onExpandedChange={setFileExpanded}
+        scope={fileScope}
+        onScopeChange={setFileScope}
         onOpenDoc={(docId) => openDocTab(docId, 'read')}
-        onOpenPreviewFile={(path, text) =>
-          openOrFocusTab({ id: `preview:${path}`, kind: 'preview', path, title: path.split('/').at(-1) || path, text })
+        onOpenPreviewFile={(path, text, eof) =>
+          openOrFocusTab({ id: `preview:${path}`, kind: 'preview', path, title: path.split('/').at(-1) || path, text, eof })
         }
         onAttachPath={(path) => {
           if (!branch) {
@@ -738,7 +1070,14 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         }}
         onDetachDoc={handleDetachDoc}
         onCiteDoc={handleCiteDoc}
-        onCreateDoc={() => setNewDocModal({ path: 'docs/new-note.md', content: '# 新文档\n\n' })}
+        onCreateDoc={() => {
+          if (host && !bootstrapSessionId) {
+            notifyError('当前工作区尚无会话，请先新建首条主线对话后再创建文档。');
+            return;
+          }
+          setNewDocModal({ path: 'docs/new-note.md', content: '# 新文档\n\n' });
+        }}
+        onCreateMainBranch={openNewMainBranchModal}
         onJumpSearch={handleJumpSearch}
         onCollapse={() => setSideOpen(false)}
       />
@@ -748,6 +1087,11 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   function renderTabDisplayTitle(tab: CenterTab): string {
     if (tab.kind === 'inner') {
       return project.branches.find((b) => b.id === tab.branchId)?.title ?? tab.title;
+    }
+    if (tab.kind === 'compare') {
+      const bA = project.branches.find((b) => b.id === tab.branchAId);
+      const bB = project.branches.find((b) => b.id === tab.branchBId);
+      if (bA && bB) return `对比：${bA.title.slice(0, 8)} vs ${bB.title.slice(0, 8)}`;
     }
     return tab.title;
   }
@@ -793,6 +1137,8 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     if (tab.kind === 'canvas') {
       return (
         <OuterBranchCanvas
+          key={workspaceId || 'preview'}
+          workspaceKey={workspaceId || 'preview'}
           project={project}
           activeBranchId={branchId}
           compareIds={compareIds}
@@ -808,32 +1154,36 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           onUpdateBranch={(id, patch) =>
             void store.execute({ type: 'branch.update', branchId: id, ...patch }).catch((e) => notifyError(String(e)))
           }
-          onDeleteBranch={(id) =>
+          onLayoutBranches={(positions) =>
             void store
-              .execute({ type: 'branch.delete', branchId: id })
-              .then(() => {
-                setCompareIds((prev) => prev.filter((item) => item !== id));
-                closeTabEverywhere(`inner:${id}`);
-                notifyInfo('已删除分支记录（磁盘文件不受影响）');
-              })
+              .execute({ type: 'branch.layout', positions })
+              .then(() => notifyInfo('已按分支树自动整理画布布局'))
               .catch((e) => notifyError(String(e)))
           }
+          onDeleteBranch={(id) => {
+            const target = project.branches.find((b) => b.id === id);
+            setDeleteBranchModal({ branchId: id, title: target?.title ?? '该分支' });
+          }}
         />
       );
     }
 
     if (tab.kind === 'inner') {
+      if (bootstrapSessionId && !isSessionLoaded) {
+        return <div className="ts-empty-center">正在加载工作空间…</div>;
+      }
       const targetBranch = project.branches.find((b) => b.id === tab.branchId);
       if (!targetBranch) {
         return <div className="ts-empty-center">该对话分支已被删除。</div>;
       }
       return (
         <InnerBranchCanvas
+          key={`${workspaceId}:${tab.id}`}
           project={project}
           branch={targetBranch}
           diskStatuses={diskStatuses}
           onBackOuter={focusCanvasTab}
-          onOpenDoc={(docId, mode) => openDocTab(docId, mode)}
+          onOpenDoc={(docId, mode, fromVer, toVer) => openDocTab(docId, mode, fromVer, toVer)}
           onCiteDoc={handleCiteDoc}
           onCiteStar={(star) => handleCiteStar(targetBranch, star)}
           onUpdateBranch={(patch) =>
@@ -846,6 +1196,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
             void store.execute({ type: 'branch.toggleStar', branchId: targetBranch.id, turn }).catch((e) => notifyError(String(e)))
           }
           onJumpToTurn={(turn, seq) => jumpToBranchTurn(targetBranch.id, turn, seq)}
+          onJumpToCrossRef={handleJumpToCrossRef}
           onStarToDoc={(star) => void handleStarToDoc(star, targetBranch)}
           onRemoveCrossRef={(refId) =>
             void store.execute({ type: 'branch.removeCrossRef', branchId: targetBranch.id, refId }).catch((e) => notifyError(String(e)))
@@ -865,10 +1216,14 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     }
 
     if (tab.kind === 'doc') {
+      if (bootstrapSessionId && !isSessionLoaded) {
+        return <div className="ts-empty-center">正在加载工作空间…</div>;
+      }
       const doc = project.documents.find((d) => d.id === tab.docId);
       if (!doc) return <div className="ts-empty-center">该文档已不在工作空间记录中。</div>;
       return (
         <DocumentTabView
+          key={`${workspaceId}:${tab.id}`}
           project={project}
           doc={doc}
           diskStatus={diskStatuses.find((s) => s.docId === doc.id)}
@@ -876,6 +1231,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           initialMode={tab.initialMode}
           initialCompareFrom={tab.fromVer}
           initialCompareTo={tab.toVer}
+          openNonce={tab.openNonce}
           onSaveEdit={async (params) => {
             await store.saveDoc(params);
             notifyInfo(params.writeToDisk ? '已保存新版本快照并同步写盘' : '已仅保存为本分支新版本快照（未改动硬盘）');
@@ -898,21 +1254,27 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           onCiteDoc={handleCiteDoc}
           onSwitchBranch={(bId) => openInnerTab(bId)}
           onJumpToTurn={(bId, turn) => jumpToBranchTurn(bId, turn)}
+          onError={notifyError}
         />
       );
     }
 
     if (tab.kind === 'compare') {
+      if (bootstrapSessionId && !isSessionLoaded) {
+        return <div className="ts-empty-center">正在加载工作空间…</div>;
+      }
       const bA = project.branches.find((b) => b.id === tab.branchAId);
       const bB = project.branches.find((b) => b.id === tab.branchBId);
       if (!bA || !bB) return <div className="ts-empty-center">对比分支已被删除。</div>;
       return (
         <CompareTabView
+          key={`${workspaceId}:${tab.id}`}
           project={project}
           branchA={bA}
           branchB={bB}
           activeBranch={branch}
           onOpenDocDiff={(docId, fromVer, toVer) => openDocTab(docId, 'diff', fromVer, toVer)}
+          onOpenDocRead={(docId, ver) => openDocTab(docId, 'read', undefined, ver)}
           onCiteStarToActive={handleCiteStar}
           onAttachDocToActive={(docId, ver) => {
             if (!branch) return;
@@ -931,7 +1293,9 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         <div className="ts-subbar">
           <div className="ts-subbar-l">
             <strong>{tab.path}</strong>
-            <span className="ts-muted-sm">只读预览（未挂载到当前分支）</span>
+            <span className="ts-muted-sm">
+              {tab.eof === false ? '只读预览（仅显示前 400 行，挂载后可查看全文）' : '只读预览（未挂载到当前分支）'}
+            </span>
           </div>
           {branch && (
             <button
@@ -954,7 +1318,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           )}
         </div>
         <div className="ts-detail-wrap">
-          <RenderedFile file={{ path: tab.path, text: tab.text, eof: true }} />
+          <RenderedFile key={tab.path} file={{ path: tab.path, text: tab.text, eof: tab.eof ?? true }} />
         </div>
       </div>
     );
@@ -974,12 +1338,18 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       >
         <div className="ts-tabbar-wrap">
           <div
+            ref={pane === 'left' ? leftTabbarRef : rightTabbarRef}
             className="ts-tabbar"
             role="tablist"
             onDragOver={(e) => {
               if (!dragTab) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = 'move';
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDropIndicator(undefined);
+              }
             }}
             onDrop={(e) => {
               if (!dragTab || e.target !== e.currentTarget) return;
@@ -1115,6 +1485,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
   }
 
   function handleSplitDividerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
     const wrap = splitWrapRef.current;
     if (!wrap) return;
     e.preventDefault();
@@ -1126,12 +1497,17 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       const ratio = (ev.clientX - rect.left) / rect.width;
       setSplitRatio(Math.max(0.25, Math.min(0.75, ratio)));
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      splitCleanupRef.current = undefined;
     };
+    splitCleanupRef.current?.();
+    splitCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
   }
 
   const centerPanel = (
@@ -1155,6 +1531,17 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     </section>
   );
 
+  const jumpBackTarget = useMemo(() => {
+    for (let i = jumpBackStack.length - 1; i >= 0; i--) {
+      const entry = jumpBackStack[i];
+      if (entry.branchId !== branchId) {
+        const live = project.branches.find((b) => b.id === entry.branchId);
+        if (live) return { branchId: live.id, title: live.title };
+      }
+    }
+    return undefined;
+  }, [jumpBackStack, branchId, project.branches]);
+
   const chatPanel = (
     <section className="ts-col-chat">
       <div className="ts-chat-head">
@@ -1172,6 +1559,29 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           </div>
         </div>
         <div className="ts-head-acts">
+          {jumpBackTarget && (
+            <button
+              type="button"
+              className="ts-chat-back-btn"
+              title={`快速返回跳转前的分支「${jumpBackTarget.title}」`}
+              onClick={handleJumpBack}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              <span>返回「{jumpBackTarget.title.length > 10 ? `${jumpBackTarget.title.slice(0, 10)}…` : jumpBackTarget.title}」</span>
+            </button>
+          )}
+          {branch && (
+            <button
+              type="button"
+              className="ts-chat-detail-btn"
+              title="查看本分支的文档演进、跨分支引用与标星重点"
+              onClick={() => openInnerTab(branch.id)}
+            >
+              分支详情
+            </button>
+          )}
           {branch && host?.openNative && (
             <button
               type="button"
@@ -1221,7 +1631,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
                   >
                     {branch.starredTurns.some((s) => s.turn === snap.turn) ? '★ 已标星' : '☆ 标星'}
                   </button>
-                  <button type="button" className="ts-mini-btn" onClick={() => setSnapshotModal({ branch, turn: snap.turn })}>📋 快照</button>
+                  <button type="button" className="ts-mini-btn" onClick={() => setSnapshotModal({ branchId: branch.id, turn: snap.turn })}>📋 快照</button>
                 </div>
               </div>
             ))}
@@ -1241,20 +1651,38 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           )}
           <span className="ts-brand">TraceSpace</span>
           <span className="ts-sep" />
-          {workspaces.length > 0 ? (
-            <select
-              className="ts-ws-select"
-              aria-label="选择 DSH 工作区"
-              value={workspaceId}
-              onChange={(e) => setWorkspaceId(e.target.value)}
-            >
-              {workspaces.map((ws) => (
-                <option key={ws.workspaceId} value={ws.workspaceId}>{ws.title || ws.path}</option>
-              ))}
-            </select>
-          ) : (
-            <span className="ts-ws-pill">{host ? '未检测到 DSH 工作区' : '网页预览 · 校园自习室预约系统'}</span>
-          )}
+          <div className="ts-ws-picker">
+            {workspaces.length > 0 ? (
+              <select
+                className="ts-ws-select"
+                aria-label="选择 DSH 工作区"
+                value={workspaceId}
+                onChange={(e) => switchWorkspace(e.target.value)}
+              >
+                {workspaces.map((ws) => (
+                  <option key={ws.workspaceId} value={ws.workspaceId}>{ws.title || ws.path}</option>
+                ))}
+              </select>
+            ) : (
+              <span className="ts-ws-pill">{host ? '未检测到 DSH 工作区' : '网页预览 · 校园自习室预约系统'}</span>
+            )}
+            {host?.addWorkspace && (
+              <button
+                type="button"
+                className="ts-ws-add-btn"
+                title="添加工作区（选择本地文件夹）"
+                aria-label="添加工作区"
+                disabled={addingWorkspace}
+                onClick={() => void handleAddWorkspace()}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 10v6" />
+                  <path d="M9 13h6" />
+                  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+                </svg>
+              </button>
+            )}
+          </div>
         </div>
         <div className="ts-topbar-r">
           {toast && <span className={`ts-toast ${toast.kind}`} role="status">{toast.text}</span>}
@@ -1324,8 +1752,8 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
 
       {/* Modal 1: Rewrite & Fork */}
       {rewriteModal && (
-        <div className="ts-modal-backdrop" onClick={() => setRewriteModal(undefined)}>
-          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="ts-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setRewriteModal(undefined); }}>
+          <div className="ts-modal">
             <div className="ts-modal-head">
               <strong>✎ 改写并新建分支</strong>
               <button type="button" className="ts-icon-btn" onClick={() => setRewriteModal(undefined)}>×</button>
@@ -1352,8 +1780,8 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
             </label>
             <div className="ts-modal-foot">
               <button type="button" className="ts-btn-ghost" onClick={() => setRewriteModal(undefined)}>取消</button>
-              <button type="button" className="ts-btn-primary" onClick={() => void confirmRewriteAndFork()}>
-                创建分支并发送
+              <button type="button" className="ts-btn-primary" disabled={modalSubmitting} onClick={() => void confirmRewriteAndFork()}>
+                {modalSubmitting ? '创建中…' : '创建分支并发送'}
               </button>
             </div>
           </div>
@@ -1361,19 +1789,22 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       )}
 
       {/* Modal 2: Turn Document Snapshot */}
-      {snapshotModal && (
-        <div className="ts-modal-backdrop" onClick={() => setSnapshotModal(undefined)}>
-          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="ts-modal-head">
-              <strong>📋 第 {snapshotModal.turn} 轮文档快照 · {snapshotModal.branch.title}</strong>
-              <button type="button" className="ts-icon-btn" onClick={() => setSnapshotModal(undefined)}>×</button>
-            </div>
-            {(() => {
-              const snap = snapshotModal.branch.turnSnapshots.find((s) => s.turn === snapshotModal.turn);
-              const locks = snap?.docLocks ?? snapshotModal.branch.docLocks;
-              const entries = Object.entries(locks);
-              if (entries.length === 0) return <p className="ts-muted-empty">该轮次结束时未锁定任何文档快照。</p>;
-              return (
+      {snapshotModal && (() => {
+        const snapBranch = project.branches.find((b) => b.id === snapshotModal.branchId);
+        if (!snapBranch) return null;
+        const snap = snapBranch.turnSnapshots.find((s) => s.turn === snapshotModal.turn);
+        const locks = snap?.docLocks ?? snapBranch.docLocks;
+        const entries = Object.entries(locks);
+        return (
+          <div className="ts-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setSnapshotModal(undefined); }}>
+            <div className="ts-modal">
+              <div className="ts-modal-head">
+                <strong>📋 第 {snapshotModal.turn} 轮文档快照 · {snapBranch.title}</strong>
+                <button type="button" className="ts-icon-btn" onClick={() => setSnapshotModal(undefined)}>×</button>
+              </div>
+              {entries.length === 0 ? (
+                <p className="ts-muted-empty">该轮次结束时未锁定任何文档快照。</p>
+              ) : (
                 <div className="ts-snap-list">
                   {entries.map(([docId, verNum]) => {
                     const doc = project.documents.find((d) => d.id === docId);
@@ -1398,16 +1829,16 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
                     );
                   })}
                 </div>
-              );
-            })()}
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal 3: Create New Disk Document */}
       {newDocModal && (
-        <div className="ts-modal-backdrop" onClick={() => setNewDocModal(undefined)}>
-          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="ts-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setNewDocModal(undefined); }}>
+          <div className="ts-modal">
             <div className="ts-modal-head">
               <strong>+ 新建落盘文档</strong>
               <button type="button" className="ts-icon-btn" onClick={() => setNewDocModal(undefined)}>×</button>
@@ -1431,17 +1862,18 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
             </label>
             <div className="ts-modal-foot">
               <button type="button" className="ts-btn-ghost" onClick={() => setNewDocModal(undefined)}>取消</button>
-              <button type="button" className="ts-btn-primary" onClick={() => void submitNewDoc()}>
-                创建并写入硬盘
+              <button type="button" className="ts-btn-primary" disabled={modalSubmitting} onClick={() => void submitNewDoc()}>
+                {modalSubmitting ? '创建中…' : '创建并写入硬盘'}
               </button>
             </div>
           </div>
         </div>
       )}
+
       {/* Modal 4: Create New Main Branch */}
       {newBranchModal && (
-        <div className="ts-modal-backdrop" onClick={() => setNewBranchModal(undefined)}>
-          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="ts-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setNewBranchModal(undefined); }}>
+          <div className="ts-modal">
             <div className="ts-modal-head">
               <strong>+ 新建主线主题</strong>
               <button type="button" className="ts-icon-btn" onClick={() => setNewBranchModal(undefined)}>×</button>
@@ -1454,7 +1886,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
                 value={newBranchModal.title}
                 onChange={(e) => setNewBranchModal({ ...newBranchModal, title: e.target.value })}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void submitNewMainBranch();
+                  if (e.key === 'Enter' && !modalSubmitting) void submitNewMainBranch();
                 }}
               />
             </label>
@@ -1466,7 +1898,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
                 value={newBranchModal.summary}
                 onChange={(e) => setNewBranchModal({ ...newBranchModal, summary: e.target.value })}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void submitNewMainBranch();
+                  if (e.key === 'Enter' && !modalSubmitting) void submitNewMainBranch();
                 }}
               />
             </label>
@@ -1495,13 +1927,140 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
             </div>
             <div className="ts-modal-foot">
               <button type="button" className="ts-btn-ghost" onClick={() => setNewBranchModal(undefined)}>取消</button>
-              <button type="button" className="ts-btn-primary" onClick={() => void submitNewMainBranch()}>
-                创建主线
+              <button type="button" className="ts-btn-primary" disabled={modalSubmitting} onClick={() => void submitNewMainBranch()}>
+                {modalSubmitting ? '创建中…' : '创建主线'}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Modal 5: Confirm Delete Branch */}
+      {deleteBranchModal && (
+        <div className="ts-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDeleteBranchModal(undefined); }}>
+          <div className="ts-modal">
+            <div className="ts-modal-head">
+              <strong>确认删除分支记录</strong>
+              <button type="button" className="ts-icon-btn" onClick={() => setDeleteBranchModal(undefined)}>×</button>
+            </div>
+            <p className="ts-muted-sm">
+              确定要从 TraceSpace 移除分支「<strong>{deleteBranchModal.title}</strong>」吗？该分支的标星与历史快照记录将被删除，<strong>工作区硬盘文件与 DSH 原始会话不会被删除</strong>。
+            </p>
+            <div className="ts-modal-foot">
+              <button type="button" className="ts-btn-ghost" onClick={() => setDeleteBranchModal(undefined)}>取消</button>
+              <button type="button" className="ts-btn-warn" disabled={modalSubmitting} onClick={() => void confirmDeleteBranch()}>
+                {modalSubmitting ? '删除中…' : '确认删除'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: In-place @ Reference Preview (preserves active branch & composer draft) */}
+      {refPreviewModal && (() => {
+        const parsed = parseTraceSpaceRefUri(refPreviewModal.ref);
+        const titleLabel = resolveTraceSpaceRefLabel(project, refPreviewModal.ref);
+        const targetBranch = parsed && parsed.kind !== 'doc'
+          ? project.branches.find((b) => b.id === parsed.branchId)
+          : undefined;
+        const star = parsed && (parsed.kind === 'star' || parsed.kind === 'turn')
+          ? targetBranch?.starredTurns.find((s) => s.turn === parsed.turn)
+          : undefined;
+        const snap = parsed && (parsed.kind === 'star' || parsed.kind === 'turn')
+          ? targetBranch?.turnSnapshots.find((s) => s.turn === parsed.turn)
+          : undefined;
+
+        return (
+          <div className="ts-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setRefPreviewModal(undefined); }}>
+            <div className="ts-modal">
+              <div className="ts-modal-head">
+                <strong>@ 引用预览 · {titleLabel}</strong>
+                <button type="button" className="ts-icon-btn" onClick={() => setRefPreviewModal(undefined)}>×</button>
+              </div>
+              {!targetBranch || !parsed || parsed.kind === 'doc' ? (
+                <p className="ts-muted-empty">未找到该引用对应的分支记录（可能已被删除）。</p>
+              ) : parsed.kind === 'star' || parsed.kind === 'turn' ? (
+                <div className="ts-ref-preview-body">
+                  <div className="ts-muted-sm">
+                    来源分支：<strong>{targetBranch.title}</strong> · 第 {parsed.turn} 轮
+                    {star ? ` · ★ ${star.starTitle}` : ''}
+                  </div>
+                  {(star?.question || snap?.question) && (
+                    <div className="ts-ref-preview-sec">
+                      <div className="ts-ref-preview-lbl">提问</div>
+                      <div>{plainExcerpt(star?.question || snap?.question, 400)}</div>
+                    </div>
+                  )}
+                  {(star?.answer || snap?.answer) ? (
+                    <div className="ts-ref-preview-sec">
+                      <div className="ts-ref-preview-lbl">回答摘要</div>
+                      <div>{plainExcerpt(star?.answer || snap?.answer, 800)}</div>
+                    </div>
+                  ) : (
+                    <p className="ts-muted-empty">该轮次暂无本地摘要记录，可切到源分支查看完整对话。</p>
+                  )}
+                </div>
+              ) : parsed.kind === 'branch-summary' ? (
+                <div className="ts-ref-preview-body">
+                  <div className="ts-muted-sm">
+                    分支状态：{branchStatusLabel[targetBranch.status]} · {targetBranch.turnSnapshots.length} 轮 · {targetBranch.starredTurns.length} 标星
+                  </div>
+                  <div className="ts-ref-preview-sec">
+                    <div className="ts-ref-preview-lbl">进展概要</div>
+                    <div>{targetBranch.summary || '暂无概要'}</div>
+                  </div>
+                  {targetBranch.starredTurns.length > 0 && (
+                    <div className="ts-ref-preview-sec">
+                      <div className="ts-ref-preview-lbl">标星要点</div>
+                      <ul className="ts-setting-list">
+                        {targetBranch.starredTurns.map((s) => (
+                          <li key={s.turn}>#{s.turn} ★ {s.starTitle}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="ts-ref-preview-body">
+                  <div className="ts-muted-sm">
+                    完整对话引用 · 共 {targetBranch.turnSnapshots.length} 轮已记录快照
+                  </div>
+                  {targetBranch.turnSnapshots.length === 0 ? (
+                    <p className="ts-muted-empty">暂无已记录轮次正文。</p>
+                  ) : (
+                    targetBranch.turnSnapshots.slice(0, 6).map((t) => (
+                      <div key={t.turn} className="ts-ref-preview-sec">
+                        <div className="ts-ref-preview-lbl">第 {t.turn} 轮</div>
+                        {t.question && <div><strong>Q：</strong>{plainExcerpt(t.question, 160)}</div>}
+                        {t.answer && <div><strong>A：</strong>{plainExcerpt(t.answer, 240)}</div>}
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+              <div className="ts-modal-foot">
+                <button type="button" className="ts-btn-ghost" onClick={() => setRefPreviewModal(undefined)}>
+                  关闭（留在当前对话）
+                </button>
+                {targetBranch && parsed && parsed.kind !== 'doc' && (
+                  <button
+                    type="button"
+                    className="ts-btn-primary"
+                    onClick={() => {
+                      const turn = parsed.kind === 'star' || parsed.kind === 'turn' ? parsed.turn : 1;
+                      setRefPreviewModal(undefined);
+                      ensureBranchRootVisible(targetBranch.id);
+                      jumpToBranchTurn(targetBranch.id, turn);
+                    }}
+                  >
+                    切到该分支查看
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

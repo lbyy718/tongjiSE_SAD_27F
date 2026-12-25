@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { createTypertRemoteInfo } from '@deepseek-ai/dsh-typert-protocol/remote-info';
 
-const stringCodec = { mode: 'strict' as const, typeSymbol: 'dsh-tracespace#json', create: () => z.string().max(8_000_000), jsonSchema: { type: 'string' } };
+const stringCodec = { mode: 'strict' as const, typeSymbol: 'dsh-tracespace#json', create: () => z.string().max(20_000_000), jsonSchema: { type: 'string' } };
 export const projectRemote = createTypertRemoteInfo({
   package: 'dsh-tracespace',
   methods: {

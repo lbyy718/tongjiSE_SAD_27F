@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   branchStatusLabel,
   classifyBranchDocuments,
+  plainExcerpt,
   type Branch,
   type DocumentRecord,
   type Project,
@@ -14,6 +15,7 @@ export function CompareTabView({
   branchB,
   activeBranch,
   onOpenDocDiff,
+  onOpenDocRead,
   onCiteStarToActive,
   onAttachDocToActive,
   onSelectBranch,
@@ -23,6 +25,7 @@ export function CompareTabView({
   branchB: Branch;
   activeBranch?: Branch;
   onOpenDocDiff: (docId: string, fromVersion: number, toVersion: number) => void;
+  onOpenDocRead?: (docId: string, versionNumber: number) => void;
   onCiteStarToActive: (sourceBranch: Branch, star: StarredTurn) => void;
   onAttachDocToActive: (docId: string, versionNumber: number) => void;
   onSelectBranch: (branchId: string) => void;
@@ -97,7 +100,11 @@ export function CompareTabView({
                           <button
                             type="button"
                             className="ts-mini-btn"
-                            onClick={() => onOpenDocDiff(doc.id, vA ?? vB ?? 1, vB ?? vA ?? 1)}
+                            onClick={() => {
+                              const ver = vA ?? vB ?? 1;
+                              if (onOpenDocRead) onOpenDocRead(doc.id, ver);
+                              else onOpenDocDiff(doc.id, ver, ver);
+                            }}
                           >
                             打开文档
                           </button>
@@ -134,7 +141,7 @@ export function CompareTabView({
                             <span className="ts-mpill star">#{star.turn}</span>
                             <span className="ts-star-short-tag">{star.starTitle}</span>
                           </div>
-                          {star.answer && <div className="ts-star-excerpt">{star.answer}</div>}
+                          {star.answer && <div className="ts-star-excerpt">{plainExcerpt(star.answer, 140)}</div>}
                         </div>
                         {activeBranch && (
                           <button

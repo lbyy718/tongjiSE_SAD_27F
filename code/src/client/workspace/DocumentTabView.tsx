@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   branchStatusLabel,
+  docOriginLabel,
   type Branch,
   type DiskDocStatus,
   type DocumentRecord,
@@ -17,6 +18,7 @@ export function DocumentTabView({
   initialMode = 'read',
   initialCompareFrom,
   initialCompareTo,
+  openNonce,
   onSaveEdit,
   onSyncFromDisk,
   onRestoreToDisk,
@@ -24,6 +26,7 @@ export function DocumentTabView({
   onCiteDoc,
   onSwitchBranch,
   onJumpToTurn,
+  onError,
 }: {
   project: Project;
   doc: DocumentRecord;
@@ -32,6 +35,7 @@ export function DocumentTabView({
   initialMode?: 'read' | 'edit' | 'diff';
   initialCompareFrom?: number;
   initialCompareTo?: number;
+  openNonce?: number;
   onSaveEdit: (params: { docId: string; branchId: string; content: string; writeToDisk: boolean; note?: string }) => Promise<void>;
   onSyncFromDisk: (docId: string, branchId: string) => Promise<void>;
   onRestoreToDisk: (docId: string, versionNumber: number) => Promise<void>;
@@ -39,6 +43,7 @@ export function DocumentTabView({
   onCiteDoc: (doc: DocumentRecord, versionNumber: number) => void;
   onSwitchBranch: (branchId: string) => void;
   onJumpToTurn: (branchId: string, turn: number) => void;
+  onError?: (message: string) => void;
 }) {
   const lockedVersion = (activeBranch ? activeBranch.docLocks[doc.id] : undefined) ?? doc.versions.length;
   const [selectedVer, setSelectedVer] = useState<number>(initialCompareTo ?? lockedVersion);
@@ -49,17 +54,23 @@ export function DocumentTabView({
   const [draft, setDraft] = useState('');
   const [editNote, setEditNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
   const [confirmDiskChoice, setConfirmDiskChoice] = useState(false);
   const [ignoreDiskDrift, setIgnoreDiskDrift] = useState(false);
 
   useEffect(() => {
     setSelectedVer(initialCompareTo ?? lockedVersion);
-  }, [doc.id, lockedVersion, initialCompareTo]);
+  }, [doc.id, lockedVersion, initialCompareTo, openNonce]);
 
   useEffect(() => {
     setMode(initialMode);
     if (initialCompareFrom !== undefined) setDiffBase(initialCompareFrom);
-  }, [doc.id, initialMode, initialCompareFrom]);
+  }, [doc.id, initialMode, initialCompareFrom, openNonce]);
+
+  // Reset dismissed Disk Drift banner whenever the disk file content actually changes again.
+  useEffect(() => {
+    setIgnoreDiskDrift(false);
+  }, [doc.id, diskStatus?.diskSha256]);
 
   const currentVersionObj = doc.versions.find((v) => v.number === selectedVer) ?? doc.versions.at(-1)!;
   const isDirty = Boolean(diskStatus && diskStatus.exists && diskStatus.matchedVersion === undefined);
@@ -81,18 +92,21 @@ export function DocumentTabView({
     [project.branches, doc.id],
   );
 
+  const diskTextForDiff =
+    diskStatus?.diskContent ??
+    (diskVersionNum ? doc.versions.find((v) => v.number === diskVersionNum)?.content : undefined);
+  const diskDiffUnavailable = mode === 'diff' && diffBase === 'disk' && diskTextForDiff === undefined;
+
   const diffLines = useMemo(() => {
     if (mode !== 'diff') return [];
     if (diffBase === 'disk') {
-      const diskText =
-        diskStatus?.diskContent ??
-        (diskVersionNum ? doc.versions.find((v) => v.number === diskVersionNum)?.content : undefined) ??
-        '';
-      return computeLineDiff(currentVersionObj.content, diskText);
+      if (diskTextForDiff === undefined) return [];
+      // Left side is selected baseline (disk), right side is currently selected snapshot vN
+      return computeLineDiff(diskTextForDiff, currentVersionObj.content);
     }
     const baseVer = doc.versions.find((v) => v.number === diffBase) ?? doc.versions[0];
     return computeLineDiff(baseVer.content, currentVersionObj.content);
-  }, [mode, diffBase, currentVersionObj, doc.versions, diskStatus, diskVersionNum]);
+  }, [mode, diffBase, currentVersionObj, doc.versions, diskTextForDiff]);
 
   function startEditing() {
     setDraft(currentVersionObj.content);
@@ -102,7 +116,7 @@ export function DocumentTabView({
   }
 
   async function submitSave(writeToDisk: boolean) {
-    if (!activeBranch) return;
+    if (!activeBranch || saving) return;
     setSaving(true);
     try {
       await onSaveEdit({
@@ -114,8 +128,22 @@ export function DocumentTabView({
       });
       setConfirmDiskChoice(false);
       setMode('read');
+    } catch (cause) {
+      onError?.(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function runDiskAction(task: () => Promise<void>) {
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      await task();
+    } catch (cause) {
+      onError?.(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction(false);
     }
   }
 
@@ -150,7 +178,7 @@ export function DocumentTabView({
             >
               {doc.versions.map((v) => (
                 <option key={v.id} value={v.number}>
-                  v{v.number}（{v.originKind === 'backup' ? '自动兜底' : v.author === 'ai' ? 'AI' : '用户'}）
+                  v{v.number}（{docOriginLabel(v).short}）
                 </option>
               ))}
             </select>
@@ -184,9 +212,10 @@ export function DocumentTabView({
               <button
                 type="button"
                 className="ts-btn-warn"
-                onClick={() => void onSyncFromDisk(doc.id, activeBranch.id)}
+                disabled={busyAction}
+                onClick={() => void runDiskAction(() => onSyncFromDisk(doc.id, activeBranch.id))}
               >
-                存为 v{doc.versions.length + 1}
+                {busyAction ? '同步中…' : `存为 v${doc.versions.length + 1}`}
               </button>
               <button
                 type="button"
@@ -197,7 +226,7 @@ export function DocumentTabView({
                   setMode('diff');
                 }}
               >
-                对比 v{lockedVersion} ↔ 磁盘
+                对比磁盘 ↔ v{lockedVersion}
               </button>
               <button
                 type="button"
@@ -233,14 +262,15 @@ export function DocumentTabView({
                   setMode('diff');
                 }}
               >
-                对比 v{lockedVersion} ↔ v{diskVersionNum}
+                对比 v{diskVersionNum} ↔ v{lockedVersion}
               </button>
               <button
                 type="button"
                 className="ts-btn-warn"
-                onClick={() => void onRestoreToDisk(doc.id, selectedVer)}
+                disabled={busyAction}
+                onClick={() => void runDiskAction(() => onRestoreToDisk(doc.id, lockedVersion))}
               >
-                恢复 v{selectedVer} 到硬盘
+                {busyAction ? '恢复中…' : `恢复 v${lockedVersion} 到硬盘`}
               </button>
             </div>
           </div>
@@ -255,9 +285,10 @@ export function DocumentTabView({
             <button
               type="button"
               className="ts-btn-warn"
-              onClick={() => void onRestoreToDisk(doc.id, selectedVer)}
+              disabled={busyAction}
+              onClick={() => void runDiskAction(() => onRestoreToDisk(doc.id, selectedVer))}
             >
-              恢复 v{selectedVer} 到硬盘
+              {busyAction ? '恢复中…' : `恢复 v${selectedVer} 到硬盘`}
             </button>
           </div>
         )}
@@ -270,10 +301,11 @@ export function DocumentTabView({
               <button
                 type="button"
                 className="ts-mini-btn"
+                disabled={busyAction}
                 title="将当前选中快照显式写回工作区硬盘（如有未存改盘会自动先存兜底快照）"
-                onClick={() => void onRestoreToDisk(doc.id, selectedVer)}
+                onClick={() => void runDiskAction(() => onRestoreToDisk(doc.id, selectedVer))}
               >
-                显式恢复 v{selectedVer} 到硬盘
+                {busyAction ? '恢复中…' : `显式恢复 v${selectedVer} 到硬盘`}
               </button>
             )}
           </div>
@@ -282,6 +314,7 @@ export function DocumentTabView({
               const sourceBranch = v.lineage?.branchId
                 ? project.branches.find((b) => b.id === v.lineage?.branchId)
                 : undefined;
+              const origin = docOriginLabel(v);
               return (
                 <span key={v.id} className="ts-lin-item">
                   {idx > 0 && <span className="ts-lin-arrow">→</span>}
@@ -292,7 +325,7 @@ export function DocumentTabView({
                     title={v.lineage?.note || v.savedAt}
                   >
                     v{v.number}
-                    {v.originKind === 'backup' ? ' · 兜底' : v.author === 'ai' ? ' · AI' : ''}
+                    {origin.short !== '用户' ? ` · ${origin.short}` : ''}
                   </button>
                   {sourceBranch && v.lineage?.turn && (
                     <button
@@ -368,7 +401,7 @@ export function DocumentTabView({
         ) : mode === 'diff' ? (
           <div className="ts-diff-box">
             <div className="ts-diff-head">
-              <span>行级对比：</span>
+              <span>行级对比（基准 → 当前选中）：</span>
               <select
                 className="ts-select"
                 value={String(diffBase)}
@@ -379,16 +412,20 @@ export function DocumentTabView({
                 ))}
                 {diskStatus?.exists && <option value="disk">磁盘当前内容</option>}
               </select>
-              <span>↔ 当前选中 v{selectedVer}</span>
+              <span>→ 当前选中 v{selectedVer}</span>
             </div>
-            <div className="ts-diff-lines">
-              {diffLines.map((line, i) => (
-                <div key={i} className={`ts-diff-line ts-diff-${line.kind}`}>
-                  <span className="ts-diff-sign">{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}</span>
-                  <span>{line.text || ' '}</span>
-                </div>
-              ))}
-            </div>
+            {diskDiffUnavailable ? (
+              <p className="ts-muted-empty">磁盘当前内容过大（超过 200KB）或暂不可读，无法在线预览行级 Diff；可先点击「存为新版本」后对比快照。</p>
+            ) : (
+              <div className="ts-diff-lines">
+                {diffLines.map((line, i) => (
+                  <div key={i} className={`ts-diff-line ts-diff-${line.kind}`}>
+                    <span className="ts-diff-sign">{line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}</span>
+                    <span>{line.text || ' '}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           <div className="ts-content-box">

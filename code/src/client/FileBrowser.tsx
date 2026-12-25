@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   branchStatusLabel,
+  plainExcerpt,
   type Branch,
   type DiskDocStatus,
   type DocumentRecord,
@@ -22,6 +23,7 @@ export interface SearchJumpTarget {
   turn?: number;
   seq?: number;
   docId?: string;
+  versionNumber?: number;
 }
 
 interface FileAccessoryCtx {
@@ -101,6 +103,7 @@ const TREE_OPTIONS = { fallback: null, slots: { accessory: TraceSpaceFileAccesso
 
 export function FileBrowser({
   activeTab,
+  workspaceKey,
   seat,
   files,
   sessionId,
@@ -109,16 +112,22 @@ export function FileBrowser({
   diskStatuses,
   activeBranch,
   location,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  scope: controlledScope,
+  onScopeChange,
   onOpenDoc,
   onOpenPreviewFile,
   onAttachPath,
   onDetachDoc,
   onCiteDoc,
   onCreateDoc,
+  onCreateMainBranch,
   onJumpSearch,
   onCollapse,
 }: {
   activeTab: SidePanelTab;
+  workspaceKey?: string;
   seat?: MainSeatProps;
   files?: WorkspaceFiles;
   sessionId?: string;
@@ -127,77 +136,139 @@ export function FileBrowser({
   diskStatuses: readonly DiskDocStatus[];
   activeBranch?: Branch;
   location: string;
+  expanded?: readonly string[];
+  onExpandedChange?: (next: string[]) => void;
+  scope?: 'all' | 'branch';
+  onScopeChange?: (next: 'all' | 'branch') => void;
   onOpenDoc: (docId: string) => void;
-  onOpenPreviewFile: (path: string, text: string) => void;
+  onOpenPreviewFile: (path: string, text: string, eof?: boolean) => void;
   onAttachPath: (path: string) => void;
   onDetachDoc: (doc: DocumentRecord) => void;
   onCiteDoc: (doc: DocumentRecord, versionNumber: number) => void;
   onCreateDoc: () => void;
+  onCreateMainBranch?: () => void;
   onJumpSearch: (target: SearchJumpTarget) => void;
   onCollapse: () => void;
 }) {
   const [entries, setEntries] = useState<readonly TreeEntry[]>([]);
-  const [expanded, setExpanded] = useState<readonly string[]>([]);
+  const [internalExpanded, setInternalExpanded] = useState<readonly string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
   const [filterText, setFilterText] = useState('');
-  const [scope, setScope] = useState<'all' | 'branch'>('all');
+  const [internalScope, setInternalScope] = useState<'all' | 'branch'>('all');
   const [showHidden, setShowHidden] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const lifetime = useRef<AbortController | undefined>(undefined);
 
+  const expanded = controlledExpanded ?? internalExpanded;
+  const scope = controlledScope ?? internalScope;
+  const expandedRef = useRef<readonly string[]>(expanded);
+  expandedRef.current = expanded;
+
+  function updateExpanded(updater: (prev: readonly string[]) => string[]) {
+    const next = updater(expandedRef.current);
+    if (onExpandedChange) onExpandedChange(next);
+    else setInternalExpanded(next);
+  }
+
+  function updateScope(next: 'all' | 'branch') {
+    if (onScopeChange) onScopeChange(next);
+    else setInternalScope(next);
+  }
+
   useEffect(() => {
+    setFilterText('');
+    setGlobalQuery('');
+  }, [workspaceKey]);
+
+  // Desktop workspace directory listing (independent of project.documents changes so creating/importing docs never flashes/clears the tree)
+  useEffect(() => {
+    if (!files) return;
     const controller = new AbortController();
     lifetime.current = controller;
     setError('');
-    if (files && sessionId) {
-      setLoading(true);
-      files
-        .list(sessionId, '.', controller.signal)
-        .then((result) => {
-          if (controller.signal.aborted) return;
-          setEntries(
-            result.entries.map((e) => ({
-              path: e.name,
-              name: e.name,
-              meta: { kind: e.type, hidden: e.name.startsWith('.') },
-            })),
-          );
-          if (result.truncated) setError('目录条目较多，已截断显示。');
-        })
-        .catch((cause: unknown) => {
-          if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    } else {
-      const map = new Map<string, TreeEntry>();
-      for (const doc of project.documents) {
-        const parts = doc.path.split('/');
-        for (let i = 0; i < parts.length - 1; i++) {
-          const dirPath = parts.slice(0, i + 1).join('/');
-          map.set(dirPath, { path: dirPath, name: parts[i], meta: { kind: 'directory' } });
-        }
-        map.set(doc.path, { path: doc.path, name: parts.at(-1)!, meta: { kind: 'file' } });
-      }
-      setEntries([...map.values()]);
-      setExpanded([...new Set([...map.values()].filter((e) => e.meta.kind === 'directory').map((e) => e.path))]);
+    if (!sessionId) {
+      setEntries([]);
       setLoading(false);
+      return () => controller.abort();
     }
+    setLoading(true);
+    files
+      .list(sessionId, '.', controller.signal)
+      .then(async (result) => {
+        if (controller.signal.aborted) return;
+        const rootEntries: TreeEntry[] = result.entries.map((e) => ({
+          path: e.name,
+          name: e.name,
+          meta: { kind: e.type, hidden: e.name.startsWith('.') },
+        }));
+        if (result.truncated) setError('目录条目较多，已截断显示。');
+
+        const savedDirs = [...new Set(expandedRef.current)].sort((a, b) => a.split('/').length - b.split('/').length);
+        if (savedDirs.length === 0) {
+          setEntries(rootEntries);
+          return;
+        }
+        const extra = await Promise.all(
+          savedDirs.map(async (dirPath) => {
+            try {
+              const sub = await files.list(sessionId, dirPath, controller.signal);
+              return sub.entries.map((c): TreeEntry => ({
+                path: `${dirPath}/${c.name}`,
+                name: c.name,
+                meta: { kind: c.type, hidden: c.name.startsWith('.') },
+              }));
+            } catch {
+              return [] as TreeEntry[];
+            }
+          }),
+        );
+        if (controller.signal.aborted) return;
+        const merged = new Map<string, TreeEntry>();
+        for (const item of rootEntries) merged.set(item.path, item);
+        for (const list of extra) {
+          for (const item of list) merged.set(item.path, item);
+        }
+        setEntries([...merged.values()]);
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
-  }, [files, sessionId, refreshTick, project.documents.length]);
+  }, [files, sessionId, workspaceKey, refreshTick]);
+
+  // Web preview fallback (synthesizes tree from in-memory project.documents)
+  useEffect(() => {
+    if (files) return;
+    const map = new Map<string, TreeEntry>();
+    for (const doc of project.documents) {
+      const parts = doc.path.split('/');
+      for (let i = 0; i < parts.length - 1; i++) {
+        const dirPath = parts.slice(0, i + 1).join('/');
+        map.set(dirPath, { path: dirPath, name: parts[i], meta: { kind: 'directory' } });
+      }
+      map.set(doc.path, { path: doc.path, name: parts.at(-1)!, meta: { kind: 'file' } });
+    }
+    setEntries([...map.values()]);
+    if (!controlledExpanded) {
+      setInternalExpanded([...new Set([...map.values()].filter((e) => e.meta.kind === 'directory').map((e) => e.path))]);
+    }
+    setLoading(false);
+  }, [files, project.documents, controlledExpanded]);
 
   const docByPath = useMemo(() => new Map(project.documents.map((d) => [d.path, d])), [project.documents]);
   const diskByDocId = useMemo(() => new Map(diskStatuses.map((s) => [s.docId, s])), [diskStatuses]);
 
   async function toggleDir(entry: TreeEntry, show: boolean) {
     if (!show) {
-      setExpanded((prev) => prev.filter((p) => p !== entry.path));
+      updateExpanded((prev) => prev.filter((p) => p !== entry.path));
       return;
     }
-    setExpanded((prev) => [...new Set([...prev, entry.path])]);
+    updateExpanded((prev) => [...new Set([...prev, entry.path])]);
     const signal = lifetime.current?.signal;
     if (!files || !sessionId || !signal) return;
     try {
@@ -209,7 +280,11 @@ export function FileBrowser({
         meta: { kind: c.type, hidden: c.name.startsWith('.') },
       }));
       setEntries((prev) => [
-        ...prev.filter((item) => item.path.slice(0, item.path.lastIndexOf('/')) !== entry.path),
+        ...prev.filter((item) => {
+          const lastSlash = item.path.lastIndexOf('/');
+          const parentPath = lastSlash === -1 ? '' : item.path.slice(0, lastSlash);
+          return parentPath !== entry.path;
+        }),
         ...children,
       ]);
     } catch (cause) {
@@ -231,7 +306,7 @@ export function FileBrowser({
     try {
       setLoading(true);
       const res = await files.read(sessionId, entry.path, { offset: 1, limit: 400 }, lifetime.current?.signal);
-      onOpenPreviewFile(entry.path, res.text);
+      onOpenPreviewFile(entry.path, res.text, res.eof);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -246,11 +321,22 @@ export function FileBrowser({
         .map((id) => project.documents.find((d) => d.id === id))
         .filter((d): d is DocumentRecord => Boolean(d))
         .filter((d) => !q || d.path.toLowerCase().includes(q) || d.title.toLowerCase().includes(q));
-      return lockedDocs.map((d): TreeEntry => ({
-        path: d.path,
-        name: d.path.split('/').at(-1) || d.title,
-        meta: { kind: 'file' },
-      }));
+      const map = new Map<string, TreeEntry>();
+      for (const d of lockedDocs) {
+        const parts = d.path.split('/');
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dirPath = parts.slice(0, i + 1).join('/');
+          if (!map.has(dirPath)) {
+            map.set(dirPath, { path: dirPath, name: parts[i], meta: { kind: 'directory' } });
+          }
+        }
+        map.set(d.path, {
+          path: d.path,
+          name: parts.at(-1) || d.title,
+          meta: { kind: 'file' },
+        });
+      }
+      return [...map.values()];
     }
 
     return entries.filter((entry) => {
@@ -299,10 +385,11 @@ export function FileBrowser({
           badge: `分支 · ${branchStatusLabel[branch.status]}`,
           badgeKind: 'branch',
           title: branch.title,
-          body: branch.summary || '点击切换至该分支',
+          body: plainExcerpt(branch.summary, 120) || '点击切换至该分支',
           target: { kind: 'branch', branchId: branch.id },
         });
       }
+      const starredTurnNums = new Set<number>();
       for (const star of branch.starredTurns) {
         if (
           !q ||
@@ -310,18 +397,20 @@ export function FileBrowser({
           (star.question ?? '').toLowerCase().includes(q) ||
           (star.answer ?? '').toLowerCase().includes(q)
         ) {
+          starredTurnNums.add(star.turn);
           hits.push({
             key: `s-${branch.id}-${star.turn}`,
             badge: `★ 标星 · ${branch.title} #${star.turn}`,
             badgeKind: 'star',
             title: star.starTitle,
-            body: star.answer || star.question || '点击跳回该标星轮次',
+            body: plainExcerpt(star.answer || star.question, 120) || '点击跳回该标星轮次',
             target: { kind: 'star', branchId: branch.id, turn: star.turn, seq: star.seq },
           });
         }
       }
       if (q) {
         for (const snap of branch.turnSnapshots) {
+          if (starredTurnNums.has(snap.turn)) continue;
           if (
             (snap.question ?? '').toLowerCase().includes(q) ||
             (snap.answer ?? '').toLowerCase().includes(q)
@@ -330,8 +419,8 @@ export function FileBrowser({
               key: `t-${branch.id}-${snap.turn}`,
               badge: `对话 · ${branch.title} #${snap.turn}`,
               badgeKind: 'turn',
-              title: snap.question?.slice(0, 48) || `第 ${snap.turn} 轮`,
-              body: snap.answer || snap.question || '',
+              title: plainExcerpt(snap.question, 48) || `第 ${snap.turn} 轮`,
+              body: plainExcerpt(snap.answer || snap.question, 120),
               target: { kind: 'turn', branchId: branch.id, turn: snap.turn, seq: snap.seq },
             });
           }
@@ -340,20 +429,43 @@ export function FileBrowser({
     }
 
     for (const doc of project.documents) {
-      const latest = doc.versions.at(-1);
-      if (
-        !q ||
-        doc.path.toLowerCase().includes(q) ||
-        doc.title.toLowerCase().includes(q) ||
-        (latest?.content ?? '').toLowerCase().includes(q)
-      ) {
+      if (!q) {
+        const latest = doc.versions.at(-1);
         hits.push({
           key: `d-${doc.id}`,
           badge: `文档 · v${doc.versions.length}`,
           badgeKind: 'doc',
           title: doc.path,
-          body: (latest?.content ?? '').replace(/\s+/g, ' ').slice(0, 120),
-          target: { kind: 'doc', docId: doc.id },
+          body: plainExcerpt(latest?.content, 120),
+          target: { kind: 'doc', docId: doc.id, versionNumber: doc.versions.length },
+        });
+        continue;
+      }
+      const metaHit = doc.path.toLowerCase().includes(q) || doc.title.toLowerCase().includes(q);
+      const matchedVersions = doc.versions.filter((v) => v.content.toLowerCase().includes(q));
+      if (matchedVersions.length > 0) {
+        for (let i = matchedVersions.length - 1; i >= 0; i--) {
+          const ver = matchedVersions[i];
+          const idx = ver.content.toLowerCase().indexOf(q);
+          const start = Math.max(0, idx - 30);
+          hits.push({
+            key: `d-${doc.id}-v${ver.number}`,
+            badge: ver.number === doc.versions.length ? `文档 · v${ver.number}` : `历史版本 · v${ver.number}/${doc.versions.length}`,
+            badgeKind: 'doc',
+            title: doc.path,
+            body: plainExcerpt(ver.content.slice(start, start + 180), 120),
+            target: { kind: 'doc', docId: doc.id, versionNumber: ver.number },
+          });
+        }
+      } else if (metaHit) {
+        const latest = doc.versions.at(-1);
+        hits.push({
+          key: `d-${doc.id}`,
+          badge: `文档 · v${doc.versions.length}`,
+          badgeKind: 'doc',
+          title: doc.path,
+          body: plainExcerpt(latest?.content, 120),
+          target: { kind: 'doc', docId: doc.id, versionNumber: doc.versions.length },
         });
       }
     }
@@ -488,15 +600,24 @@ export function FileBrowser({
           </button>
         </div>
         <div className="ts-seg">
-          <button type="button" className={scope === 'all' ? 'active' : ''} onClick={() => setScope('all')}>全部文件</button>
-          <button type="button" className={scope === 'branch' ? 'active' : ''} onClick={() => setScope('branch')}>当前分支已用</button>
+          <button type="button" className={scope === 'all' ? 'active' : ''} onClick={() => updateScope('all')}>全部文件</button>
+          <button type="button" className={scope === 'branch' ? 'active' : ''} onClick={() => updateScope('branch')}>当前分支已用</button>
         </div>
       </div>
       {loading && <p className="ts-note">正在读取目录…</p>}
       {error && <p className="ts-error">{error}</p>}
       <FileAccessoryContext.Provider value={accessoryValue}>
         <div className="ts-side-list ts-native-file-tree">
-          {treeEntries.length === 0 ? (
+          {files && !sessionId ? (
+            <div className="ts-empty-tree-box">
+              <p className="ts-muted-empty">当前工作区尚无会话，新建首条主线对话后即可浏览目录文件。</p>
+              {onCreateMainBranch && (
+                <button type="button" className="ts-btn-primary" onClick={onCreateMainBranch}>
+                  + 新建主线对话
+                </button>
+              )}
+            </div>
+          ) : treeEntries.length === 0 ? (
             <p className="ts-muted-empty">{scope === 'branch' ? '当前分支尚未挂载文档。' : '当前目录暂无可见文件。'}</p>
           ) : nativeTree ? (
             nativeTree

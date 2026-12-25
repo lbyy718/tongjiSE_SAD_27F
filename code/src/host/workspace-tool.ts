@@ -4,13 +4,33 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import {
   applyCommand,
   branchStatusLabel,
+  normalizeDocPath,
   type BranchStatus,
   type Command,
 } from '../domain';
 import { formatUnifiedDiff } from '../diff';
-import { createDiskDoc, importFile, inspectDiskStatuses, readProject, saveDocEdit, updateProject } from '../project-store';
-import { cacheSessionProject } from '../session-bridge';
-import { exchange, resolveSessionCwd } from './project-service';
+import { createDiskDoc, importFile, inspectDiskStatuses, readDiskFileIfExists, readProject, saveDocEdit, updateProject } from '../project-store';
+import { cacheSessionProject, getActiveTurn } from '../session-bridge';
+import { resolveSessionCwd } from './project-service';
+
+const AI_ALLOWED_COMMANDS = new Set<Command['type']>([
+  'branch.update',
+  'branch.layout',
+  'branch.attachDoc',
+  'branch.detachDoc',
+  'branch.setDocLock',
+  'branch.toggleStar',
+  'branch.updateStarTitle',
+  'branch.addCrossRef',
+  'branch.removeCrossRef',
+  'branch.proposeFork',
+  'branch.resolveForkProposal',
+]);
+
+function normalizeOptionalPath(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  return normalizeDocPath(raw);
+}
 
 export function registerWorkspaceTool(ctx: Context) {
   ctx.tools.register(
@@ -18,8 +38,8 @@ export function registerWorkspaceTool(ctx: Context) {
       name: 'tracespace_workspace',
       description: [
         'TraceSpace 分支式对话与文档版本化工作空间工具（人机共治）。支持动作：',
-        '- read: 读取当前项目所有分支、文档版本和 L1 磁盘同步状态。',
-        '- search_branches: 跨分支按关键词检索分支标题/概要、标星重点、历史轮次摘要与文档快照。',
+        '- read: 读取当前项目的轻量结构总览（全部分支元数据/锁/标星/轮次计数、文档版本列表与磁盘同步状态，不含大段文档正文；查正文请用 read_branch_turn / diff_doc_versions 或原生文件读取）。',
+        '- search_branches: 跨分支按关键词检索分支标题/概要、标星重点、历史轮次摘要与文档所有历史版本。',
         '- read_branch_turn: 读取指定分支（branchId）的概要、锁定文档、标星轮次及轮次快照。',
         '- diff_doc_versions: 对比同一文档两个版本（docId/path + fromVersion + toVersion）的行级差异。',
         '- inspect_lineage: 查看某文档完整版本演进链及哪些分支正在锁定哪个版本。',
@@ -29,7 +49,7 @@ export function registerWorkspaceTool(ctx: Context) {
         '- detach_doc: 将文档（docId/path）从指定分支（默认当前分支）的文档锁中移出（不删硬盘原文件与历史快照）。',
         '- write_or_update_doc: 将文档真实写入工作区硬盘并自动生成不可变快照 v(N+1)，仅更新当前分支版本锁。',
         '- propose_branch_fork: 当讨论偏离主线或适合单独探索时，在当前轮次底部生成一键确认的分叉提议按钮。',
-        '- command: 执行原始 Command JSON（无需手传 revision，自动按最新版本原子执行）。',
+        '- command: 执行允许的轻整理 Command JSON（自动按最新 revision 原子执行，禁止删除分支或伪造会话）。',
         '请勿直接编辑 .tracespace/workspace.json。',
       ].join('\n'),
       parameters: {
@@ -67,7 +87,7 @@ export function registerWorkspaceTool(ctx: Context) {
         note: { type: 'string', description: '版本演进说明。' },
         suggestedTitle: { type: 'string', description: 'propose_branch_fork 建议的新分支名。' },
         reason: { type: 'string', description: 'propose_branch_fork 建议分叉的原因。' },
-        revision: { type: 'integer', description: 'command 动作所需的最新 revision。' },
+        revision: { type: 'integer', description: '已自动忽略，command 动作会自动使用最新 revision。' },
         command: { type: 'string', description: 'command 动作的 JSON 字符串。' },
       },
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
@@ -79,25 +99,71 @@ export function registerWorkspaceTool(ctx: Context) {
         const action = String(args.action);
 
         if (action === 'read') {
-          const result = await exchange(ctx, { sessionId, action: 'read' }, 'ai');
-          return JSON.stringify(result);
+          const project = await readProject(cwd);
+          const diskStatuses = await inspectDiskStatuses(cwd, project, false);
+          cacheSessionProject(project, cwd, diskStatuses);
+          const currentBranch = project.branches.find((b) => b.sessionId === sessionId);
+          return JSON.stringify({
+            schema: project.schema,
+            revision: project.revision,
+            currentBranchId: currentBranch?.id,
+            branches: project.branches.map((b) => ({
+              id: b.id,
+              title: b.title,
+              status: b.status,
+              summary: b.summary,
+              parentId: b.parentId,
+              forkTurn: b.forkTurn,
+              forkKind: b.forkKind,
+              docLocks: b.docLocks,
+              starredTurns: b.starredTurns.map((s) => ({ turn: s.turn, starTitle: s.starTitle })),
+              crossRefCount: b.crossRefs.length,
+              turnCount: b.turnSnapshots.length,
+              updatedAt: b.updatedAt,
+            })),
+            documents: project.documents.map((d) => ({
+              id: d.id,
+              path: d.path,
+              title: d.title,
+              aiGenerated: d.aiGenerated,
+              versionCount: d.versions.length,
+              latestSavedAt: d.versions.at(-1)?.savedAt,
+              latestAuthor: d.versions.at(-1)?.author,
+            })),
+            diskStatuses: diskStatuses.map((s) => ({
+              docId: s.docId,
+              path: s.path,
+              exists: s.exists,
+              matchedVersion: s.matchedVersion,
+              latestVersion: s.latestVersion,
+            })),
+            hint: '以上为轻量总览（不含文档正文）；如需查看某分支轮次或文档差异，请调用 read_branch_turn / diff_doc_versions / inspect_lineage。',
+          });
         }
 
         if (action === 'command') {
           if (!args.command) throw new Error('command 动作需要提供有效的 JSON 命令。');
           const parsedCmd = JSON.parse(String(args.command)) as Command;
+          if (!parsedCmd || typeof parsedCmd.type !== 'string' || !AI_ALLOWED_COMMANDS.has(parsedCmd.type)) {
+            throw new Error(`AI 工具不允许执行命令 ${String(parsedCmd?.type ?? '(未知)')}，结构性创建/删除分支请由用户在界面确认。`);
+          }
           const updated = await updateProject(cwd, (current) =>
             applyCommand(current, parsedCmd, current.revision, 'ai', randomUUID),
           );
-          cacheSessionProject(updated);
           const diskStatuses = await inspectDiskStatuses(cwd, updated, false);
-          return JSON.stringify({ ok: true, project: updated, diskStatuses });
+          cacheSessionProject(updated, cwd, diskStatuses);
+          return JSON.stringify({ ok: true, revision: updated.revision, commandType: parsedCmd.type });
         }
 
         const project = await readProject(cwd);
         const currentBranch = project.branches.find((b) => b.sessionId === sessionId);
-        const targetBranch =
-          (args.branchId ? project.branches.find((b) => b.id === String(args.branchId)) : currentBranch) ?? currentBranch;
+        let targetBranch = currentBranch;
+        if (args.branchId !== undefined && String(args.branchId).trim() !== '') {
+          const requestedId = String(args.branchId).trim();
+          const found = project.branches.find((b) => b.id === requestedId);
+          if (!found) throw new Error(`未找到目标分支：${requestedId}`);
+          targetBranch = found;
+        }
 
         if (action === 'search_branches') {
           const q = String(args.query ?? '').trim().toLowerCase();
@@ -113,12 +179,14 @@ export function registerWorkspaceTool(ctx: Context) {
                 summary: branch.summary,
               });
             }
+            const starredTurnNums = new Set<number>();
             for (const star of branch.starredTurns) {
               if (
                 star.starTitle.toLowerCase().includes(q) ||
                 (star.question ?? '').toLowerCase().includes(q) ||
                 (star.answer ?? '').toLowerCase().includes(q)
               ) {
+                starredTurnNums.add(star.turn);
                 hits.push({
                   kind: 'starred_turn',
                   branchId: branch.id,
@@ -130,6 +198,7 @@ export function registerWorkspaceTool(ctx: Context) {
               }
             }
             for (const snap of branch.turnSnapshots) {
+              if (starredTurnNums.has(snap.turn)) continue;
               if (
                 (snap.question ?? '').toLowerCase().includes(q) ||
                 (snap.answer ?? '').toLowerCase().includes(q)
@@ -146,16 +215,29 @@ export function registerWorkspaceTool(ctx: Context) {
             }
           }
           for (const doc of project.documents) {
-            const latest = doc.versions.at(-1);
-            if (
-              doc.path.toLowerCase().includes(q) ||
-              doc.title.toLowerCase().includes(q) ||
-              (latest?.content ?? '').toLowerCase().includes(q)
-            ) {
+            const metaHit = doc.path.toLowerCase().includes(q) || doc.title.toLowerCase().includes(q);
+            const matchedVersions = doc.versions.filter((v) => v.content.toLowerCase().includes(q));
+            if (matchedVersions.length > 0) {
+              for (let i = matchedVersions.length - 1; i >= 0; i--) {
+                const ver = matchedVersions[i];
+                const idx = ver.content.toLowerCase().indexOf(q);
+                const start = Math.max(0, idx - 60);
+                hits.push({
+                  kind: 'document',
+                  docId: doc.id,
+                  path: doc.path,
+                  versionNumber: ver.number,
+                  latestVersion: doc.versions.length,
+                  excerpt: ver.content.slice(start, start + 240),
+                });
+              }
+            } else if (metaHit) {
+              const latest = doc.versions.at(-1);
               hits.push({
                 kind: 'document',
                 docId: doc.id,
                 path: doc.path,
+                versionNumber: doc.versions.length,
                 latestVersion: doc.versions.length,
                 excerpt: (latest?.content ?? '').slice(0, 240),
               });
@@ -183,9 +265,10 @@ export function registerWorkspaceTool(ctx: Context) {
         }
 
         if (action === 'diff_doc_versions') {
+          const normPath = normalizeOptionalPath(args.path);
           const doc =
             (args.docId ? project.documents.find((d) => d.id === String(args.docId)) : undefined) ??
-            (args.path ? project.documents.find((d) => d.path === String(args.path).replace(/\\/g, '/')) : undefined);
+            (normPath ? project.documents.find((d) => d.path === normPath) : undefined);
           if (!doc) throw new Error('未找到目标文档。');
           const toVerNum = Number(args.toVersion ?? doc.versions.length);
           const fromVerNum = Number(args.fromVersion ?? Math.max(1, toVerNum - 1));
@@ -196,18 +279,31 @@ export function registerWorkspaceTool(ctx: Context) {
         }
 
         if (action === 'inspect_lineage') {
+          const normPath = normalizeOptionalPath(args.path);
           const doc =
             (args.docId ? project.documents.find((d) => d.id === String(args.docId)) : undefined) ??
-            (args.path ? project.documents.find((d) => d.path === String(args.path).replace(/\\/g, '/')) : undefined);
+            (normPath ? project.documents.find((d) => d.path === normPath) : undefined);
           if (!doc) throw new Error('未找到目标文档。');
-          const diskStatuses = await inspectDiskStatuses(cwd, project, false);
+          const disk = await readDiskFileIfExists(cwd, doc.path);
+          const diskStatus = !disk.exists
+            ? { docId: doc.id, path: doc.path, exists: false, latestVersion: doc.versions.length }
+            : 'unreadableReason' in disk
+              ? { docId: doc.id, path: doc.path, exists: true, latestVersion: doc.versions.length, unreadableReason: disk.unreadableReason }
+              : {
+                  docId: doc.id,
+                  path: doc.path,
+                  exists: true,
+                  diskSha256: disk.sha256,
+                  matchedVersion: doc.versions.find((v) => v.sha256 === disk.sha256)?.number,
+                  latestVersion: doc.versions.length,
+                };
           const usedByBranches = project.branches
             .filter((b) => b.docLocks[doc.id] !== undefined)
             .map((b) => ({ branchId: b.id, branchTitle: b.title, lockedVersion: b.docLocks[doc.id], status: b.status }));
           return JSON.stringify({
             docId: doc.id,
             path: doc.path,
-            diskStatus: diskStatuses.find((s) => s.docId === doc.id),
+            diskStatus,
             versions: doc.versions.map((v) => ({
               number: v.number,
               savedAt: v.savedAt,
@@ -237,7 +333,7 @@ export function registerWorkspaceTool(ctx: Context) {
               randomUUID,
             ),
           );
-          cacheSessionProject(updated);
+          cacheSessionProject(updated, cwd);
           const nextBranch = updated.branches.find((b) => b.id === targetBranch.id)!;
           return JSON.stringify({ ok: true, branchId: nextBranch.id, title: nextBranch.title, summary: nextBranch.summary, status: nextBranch.status });
         }
@@ -263,13 +359,13 @@ export function registerWorkspaceTool(ctx: Context) {
               randomUUID,
             );
           });
-          cacheSessionProject(updated);
+          cacheSessionProject(updated, cwd);
           return JSON.stringify({ ok: true, branchId: targetBranch.id, turn: turnNum, starTitle });
         }
 
         if (action === 'attach_doc') {
           if (!targetBranch) throw new Error('当前会话尚未绑定分支。');
-          const normPath = args.path ? String(args.path).trim().replace(/\\/g, '/').replace(/^\.\//, '') : undefined;
+          const normPath = normalizeOptionalPath(args.path);
           const existingDoc =
             (args.docId ? project.documents.find((d) => d.id === String(args.docId)) : undefined) ??
             (normPath ? project.documents.find((d) => d.path === normPath) : undefined);
@@ -313,11 +409,11 @@ export function registerWorkspaceTool(ctx: Context) {
                 note: 'AI 挂载工作区文档',
               },
               current.revision,
-              'ai',
+              'user',
               randomUUID,
             );
           });
-          cacheSessionProject(updated);
+          cacheSessionProject(updated, cwd);
           const finalDoc = updated.documents.find(
             (d) => (args.docId && d.id === String(args.docId)) || d.path === (imported?.path ?? normPath),
           );
@@ -327,7 +423,7 @@ export function registerWorkspaceTool(ctx: Context) {
 
         if (action === 'detach_doc') {
           if (!targetBranch) throw new Error('当前会话尚未绑定分支。');
-          const normPath = args.path ? String(args.path).trim().replace(/\\/g, '/').replace(/^\.\//, '') : undefined;
+          const normPath = normalizeOptionalPath(args.path);
           let detachedDoc: { id: string; path: string } | undefined;
           const updated = await updateProject(cwd, (current) => {
             const branch = current.branches.find((b) => b.id === targetBranch.id);
@@ -345,7 +441,7 @@ export function registerWorkspaceTool(ctx: Context) {
               randomUUID,
             );
           });
-          cacheSessionProject(updated);
+          cacheSessionProject(updated, cwd);
           return JSON.stringify({
             ok: true,
             branchId: targetBranch.id,
@@ -359,9 +455,11 @@ export function registerWorkspaceTool(ctx: Context) {
           if (!currentBranch) throw new Error('当前会话尚未绑定分支。');
           const content = args.content;
           if (typeof content !== 'string') throw new Error('write_or_update_doc 需要提供文档正文 content。');
+          const normPath = normalizeOptionalPath(args.path);
+          const turnNum = typeof args.turn === 'number' ? args.turn : getActiveTurn(sessionId);
           const existing =
             (args.docId ? project.documents.find((d) => d.id === String(args.docId)) : undefined) ??
-            (args.path ? project.documents.find((d) => d.path === String(args.path).replace(/\\/g, '/')) : undefined);
+            (normPath ? project.documents.find((d) => d.path === normPath) : undefined);
 
           let updated;
           if (existing) {
@@ -370,28 +468,32 @@ export function registerWorkspaceTool(ctx: Context) {
               branchId: currentBranch.id,
               content,
               writeToDisk: true,
+              turn: turnNum,
               author: 'ai',
               note: args.note ? String(args.note) : 'AI 生成并升版文档',
             });
           } else {
-            if (!args.path) throw new Error('新建文档需要提供相对路径 path。');
+            if (!normPath) throw new Error('新建文档需要提供相对路径 path。');
             updated = await createDiskDoc(cwd, {
-              path: String(args.path),
+              path: normPath,
               title: args.title ? String(args.title) : undefined,
               content,
               branchId: currentBranch.id,
-              turn: typeof args.turn === 'number' ? args.turn : undefined,
+              turn: turnNum,
               author: 'ai',
               note: args.note ? String(args.note) : 'AI 新建并落盘文档',
             });
           }
-          cacheSessionProject(updated);
-          const finalDoc = updated.documents.find((d) => (existing ? d.id === existing.id : d.path === String(args.path).replace(/\\/g, '/')))!;
+          cacheSessionProject(updated, cwd);
+          const finalDoc = updated.documents.find((d) => (existing ? d.id === existing.id : d.path === normPath));
+          if (!finalDoc) throw new Error('文档写入后未能定位快照记录。');
+          const lockedVersion = updated.branches.find((b) => b.id === currentBranch.id)?.docLocks[finalDoc.id] ?? finalDoc.versions.length;
           return JSON.stringify({
             ok: true,
             docId: finalDoc.id,
             path: finalDoc.path,
-            version: finalDoc.versions.length,
+            version: lockedVersion,
+            totalVersions: finalDoc.versions.length,
             branchId: currentBranch.id,
           });
         }
@@ -417,7 +519,7 @@ export function registerWorkspaceTool(ctx: Context) {
               randomUUID,
             ),
           );
-          cacheSessionProject(updated);
+          cacheSessionProject(updated, cwd);
           return JSON.stringify({ ok: true, branchId: currentBranch.id, turn: turnNum, suggestedTitle, reason });
         }
 

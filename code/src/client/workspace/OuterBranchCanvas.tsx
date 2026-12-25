@@ -9,7 +9,67 @@ import {
 import { clampZoom, fitViewport, zoomAt, type Viewport } from '../canvas-viewport';
 
 const NODE_W = 264;
-const NODE_H = 148;
+const NODE_H = 152;
+
+function cubicMidpoint(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+): { mx: number; my: number } {
+  return {
+    mx: 0.125 * x0 + 0.375 * x1 + 0.375 * x2 + 0.125 * x3,
+    my: 0.125 * y0 + 0.375 * y1 + 0.375 * y2 + 0.125 * y3,
+  };
+}
+
+function computeTreeLayout(branches: readonly Branch[]): Record<string, { x: number; y: number }> {
+  const byId = new Map(branches.map((b) => [b.id, b]));
+  const childrenMap = new Map<string, Branch[]>();
+  const roots: Branch[] = [];
+
+  for (const b of branches) {
+    if (!b.parentId || !byId.has(b.parentId)) {
+      roots.push(b);
+    } else {
+      const list = childrenMap.get(b.parentId) ?? [];
+      list.push(b);
+      childrenMap.set(b.parentId, list);
+    }
+  }
+
+  const colGap = NODE_W + 116;
+  const rowGap = NODE_H + 72;
+  const startX = 48;
+  let cursorY = 56;
+  const positions: Record<string, { x: number; y: number }> = {};
+
+  function place(node: Branch, depth: number): number {
+    const kids = childrenMap.get(node.id) ?? [];
+    const x = startX + depth * colGap;
+    if (kids.length === 0) {
+      const y = cursorY;
+      cursorY += rowGap;
+      positions[node.id] = { x, y };
+      return y;
+    }
+    const childYs = kids.map((kid) => place(kid, depth + 1));
+    const midY = Math.round((childYs[0] + childYs[childYs.length - 1]) / 2);
+    positions[node.id] = { x, y: midY };
+    return midY;
+  }
+
+  roots.forEach((root, idx) => {
+    if (idx > 0) cursorY += 44;
+    place(root, 0);
+  });
+
+  return positions;
+}
 
 function resolveRootId(branch: Branch, byId: ReadonlyMap<string, Branch>): string {
   let cur: Branch | undefined = branch;
@@ -23,7 +83,10 @@ function resolveRootId(branch: Branch, byId: ReadonlyMap<string, Branch>): strin
   return cur?.id ?? branch.id;
 }
 
+const savedViewports = new Map<string, Viewport>();
+
 export function OuterBranchCanvas({
+  workspaceKey = 'default',
   project,
   activeBranchId,
   compareIds,
@@ -37,8 +100,10 @@ export function OuterBranchCanvas({
   onEnterBranch,
   onNewMainBranch,
   onUpdateBranch,
+  onLayoutBranches,
   onDeleteBranch,
 }: {
+  workspaceKey?: string;
   project: Project;
   activeBranchId: string;
   compareIds: readonly string[];
@@ -53,14 +118,30 @@ export function OuterBranchCanvas({
   onEnterBranch: (branchId: string) => void;
   onNewMainBranch: () => void;
   onUpdateBranch: (branchId: string, patch: { title?: string; summary?: string; status?: BranchStatus; x?: number; y?: number }) => void;
+  onLayoutBranches?: (positions: Record<string, { x: number; y: number }>) => void;
   onDeleteBranch: (branchId: string) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const filterMenuRef = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState<Viewport>({ x: 24, y: 24, zoom: 1 });
+  const hasSavedViewport = savedViewports.has(workspaceKey);
+  const [viewport, setViewportState] = useState<Viewport>(
+    () => savedViewports.get(workspaceKey) ?? { x: 24, y: 24, zoom: 1 },
+  );
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const setViewport = (next: Viewport | ((prev: Viewport) => Viewport)) => {
+    setViewportState((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      savedViewports.set(workspaceKey, resolved);
+      return resolved;
+    });
+  };
+  const didInitialAutoFit = useRef(hasSavedViewport);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [hoveredBranchId, setHoveredBranchId] = useState<string | undefined>(undefined);
+  const [canvasFocusBranchId, setCanvasFocusBranchId] = useState<string | undefined>(undefined);
   const [dragging, setDragging] = useState<
-    | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
+    | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number; moved: boolean }
     | { kind: 'node'; branchId: string; startX: number; startY: number; origX: number; origY: number; curX: number; curY: number; moved: boolean }
     | undefined
   >(undefined);
@@ -165,19 +246,41 @@ export function OuterBranchCanvas({
     return { x: b.x, y: b.y };
   }
 
-  function handleWheel(e: React.WheelEvent<HTMLDivElement>) {
-    e.preventDefault();
+  // Auto-fit once on first mount if no viewport has been saved for this workspace yet.
+  useEffect(() => {
+    if (didInitialAutoFit.current || visibleBranches.length === 0) return;
     const rect = wrapRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const factor = e.deltaY < 0 ? 1.08 : 0.92;
-    const nextZoom = clampZoom(viewport.zoom * factor);
-    setViewport((prev) => zoomAt(prev, nextZoom, e.clientX - rect.left, e.clientY - rect.top));
-  }
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    didInitialAutoFit.current = true;
+    setViewport(
+      fitViewport(
+        visibleBranches.map((b) => ({ x: b.x, y: b.y })),
+        rect.width,
+        rect.height,
+      ),
+    );
+  }, [visibleBranches]);
+
+  // Attach non-passive wheel listener so preventDefault works cleanly without browser warnings.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.08 : 0.92;
+      const nextZoom = clampZoom(viewportRef.current.zoom * factor);
+      setViewport((prev) => zoomAt(prev, nextZoom, e.clientX - rect.left, e.clientY - rect.top));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [workspaceKey]);
 
   function handleBgPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('.ts-bnode, .ts-canvas-hud, .ts-canvas-legend, button, input, a')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDragging({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: viewport.x, origY: viewport.y });
+    setDragging({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: viewport.x, origY: viewport.y, moved: false });
   }
 
   function handleStepZoom(factor: number) {
@@ -194,6 +297,10 @@ export function OuterBranchCanvas({
     const dx = e.clientX - dragging.startX;
     const dy = e.clientY - dragging.startY;
     if (dragging.kind === 'pan') {
+      const moved = dragging.moved || Math.hypot(dx, dy) >= 4;
+      if (moved && !dragging.moved) {
+        setDragging({ ...dragging, moved: true });
+      }
       setViewport((prev) => ({ ...prev, x: dragging.origX + dx, y: dragging.origY + dy }));
     } else {
       const moved = dragging.moved || Math.hypot(dx, dy) >= 4;
@@ -209,7 +316,9 @@ export function OuterBranchCanvas({
 
   function handlePointerUp() {
     if (!dragging) return;
-    if (dragging.kind === 'node' && dragging.moved && (dragging.curX !== dragging.origX || dragging.curY !== dragging.origY)) {
+    if (dragging.kind === 'pan' && !dragging.moved) {
+      setCanvasFocusBranchId(undefined);
+    } else if (dragging.kind === 'node' && dragging.moved && (dragging.curX !== dragging.origX || dragging.curY !== dragging.origY)) {
       onUpdateBranch(dragging.branchId, { x: dragging.curX, y: dragging.curY });
     }
     setDragging(undefined);
@@ -227,6 +336,16 @@ export function OuterBranchCanvas({
     );
   }
 
+  function handleAutoLayout() {
+    if (!visibleBranches.length || !onLayoutBranches) return;
+    const positions = computeTreeLayout(visibleBranches);
+    onLayoutBranches(positions);
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (rect) {
+      setViewport(fitViewport(Object.values(positions), rect.width, rect.height));
+    }
+  }
+
   function cycleStatus(branch: Branch) {
     const idx = BRANCH_STATUSES.indexOf(branch.status);
     const nextStatus = BRANCH_STATUSES[(idx + 1) % BRANCH_STATUSES.length];
@@ -234,6 +353,8 @@ export function OuterBranchCanvas({
   }
 
   const branchById = useMemo(() => new Map(visibleBranches.map((b) => [b.id, b])), [visibleBranches]);
+  const activeCanvasFocusId = canvasFocusBranchId && branchById.has(canvasFocusBranchId) ? canvasFocusBranchId : undefined;
+  const focusBranchId = hoveredBranchId ?? activeCanvasFocusId;
 
   const forkEdges = useMemo(() => {
     const out: Array<{ key: string; d: string; mx: number; my: number; label: string }> = [];
@@ -243,24 +364,78 @@ export function OuterBranchCanvas({
       if (!parent) continue;
       const pPos = getPos(parent);
       const cPos = getPos(child);
-      const x1 = pPos.x + NODE_W;
-      const y1 = pPos.y + NODE_H / 2;
-      const x2 = cPos.x;
-      const y2 = cPos.y + NODE_H / 2;
-      const cx = (x1 + x2) / 2;
-      const d = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
+      const pCx = pPos.x + NODE_W / 2;
+      const pCy = pPos.y + NODE_H / 2;
+      const cCx = cPos.x + NODE_W / 2;
+      const cCy = cPos.y + NODE_H / 2;
+      const dx = cCx - pCx;
+      const dy = cCy - pCy;
+
+      let x0: number;
+      let y0: number;
+      let x1: number;
+      let y1: number;
+      let x2: number;
+      let y2: number;
+      let x3: number;
+      let y3: number;
+
+      if (dx >= NODE_W * 0.45) {
+        x0 = pPos.x + NODE_W;
+        y0 = pCy;
+        x3 = cPos.x;
+        y3 = cCy;
+        const bend = Math.max(40, Math.abs(x3 - x0) * 0.48);
+        x1 = x0 + bend;
+        y1 = y0;
+        x2 = x3 - bend;
+        y2 = y3;
+      } else if (dx <= -NODE_W * 0.45) {
+        x0 = pPos.x;
+        y0 = pCy;
+        x3 = cPos.x + NODE_W;
+        y3 = cCy;
+        const bend = Math.max(40, Math.abs(x3 - x0) * 0.48);
+        x1 = x0 - bend;
+        y1 = y0;
+        x2 = x3 + bend;
+        y2 = y3;
+      } else if (dy >= 0) {
+        x0 = pCx;
+        y0 = pPos.y + NODE_H;
+        x3 = cCx;
+        y3 = cPos.y;
+        const bend = Math.max(34, Math.abs(y3 - y0) * 0.48);
+        x1 = x0;
+        y1 = y0 + bend;
+        x2 = x3;
+        y2 = y3 - bend;
+      } else {
+        x0 = pCx;
+        y0 = pPos.y;
+        x3 = cCx;
+        y3 = cPos.y + NODE_H;
+        const bend = Math.max(34, Math.abs(y3 - y0) * 0.48);
+        x1 = x0;
+        y1 = y0 - bend;
+        x2 = x3;
+        y2 = y3 + bend;
+      }
+
+      const d = `M ${x0} ${y0} C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3}`;
+      const { mx, my } = cubicMidpoint(x0, y0, x1, y1, x2, y2, x3, y3);
       const label = child.forkKind === 'rewrite'
         ? `第 ${child.forkTurn ?? '?'} 轮改写`
         : child.forkTurn
           ? `第 ${child.forkTurn} 轮分叉`
           : '分叉继承';
-      out.push({ key: `fork-${parent.id}-${child.id}`, d, mx: cx, my: (y1 + y2) / 2, label });
+      out.push({ key: `fork-${parent.id}-${child.id}`, d, mx, my, label });
     }
     return out;
   }, [visibleBranches, branchById, dragging]);
 
   const refEdges = useMemo(() => {
-    const out: Array<{ key: string; d: string; mx: number; my: number; label: string }> = [];
+    const out: Array<{ key: string; fromId: string; toId: string; d: string; mx: number; my: number; label: string }> = [];
     for (const branch of visibleBranches) {
       const grouped = new Map<string, number>();
       for (const ref of branch.crossRefs) {
@@ -268,21 +443,85 @@ export function OuterBranchCanvas({
         grouped.set(ref.targetBranchId, (grouped.get(ref.targetBranchId) ?? 0) + 1);
       }
       for (const [targetId, count] of grouped.entries()) {
-        const src = branchById.get(targetId)!;
-        const sPos = getPos(src);
-        const tPos = getPos(branch);
-        const x1 = sPos.x + NODE_W / 2;
-        const y1 = sPos.y + NODE_H;
-        const x2 = tPos.x + NODE_W / 2;
-        const y2 = tPos.y;
-        const dy = Math.max(48, Math.abs(y2 - y1) * 0.45);
-        const d = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+        const target = branchById.get(targetId)!;
+        const sPos = getPos(branch);
+        const tPos = getPos(target);
+        const sCx = sPos.x + NODE_W / 2;
+        const sCy = sPos.y + NODE_H / 2;
+        const tCx = tPos.x + NODE_W / 2;
+        const tCy = tPos.y + NODE_H / 2;
+        const dx = tCx - sCx;
+        const dy = tCy - sCy;
+        const dist = Math.hypot(dx, dy);
+        const arc = Math.min(108, Math.max(48, dist * 0.2));
+
+        let x0: number;
+        let y0: number;
+        let x1: number;
+        let y1: number;
+        let x2: number;
+        let y2: number;
+        let x3: number;
+        let y3: number;
+
+        if (Math.abs(dx) >= Math.abs(dy) * 0.7) {
+          // Horizontal/diagonal pair: bow outside top (left->right) or bottom (right->left)
+          if (sCx <= tCx) {
+            x0 = sCx;
+            y0 = sPos.y;
+            x3 = tCx;
+            y3 = tPos.y;
+            const archY = Math.min(y0, y3) - arc;
+            x1 = x0 + dx * 0.26;
+            y1 = archY;
+            x2 = x3 - dx * 0.26;
+            y2 = archY;
+          } else {
+            x0 = sCx;
+            y0 = sPos.y + NODE_H;
+            x3 = tCx;
+            y3 = tPos.y + NODE_H;
+            const archY = Math.max(y0, y3) + arc;
+            x1 = x0 + dx * 0.26;
+            y1 = archY;
+            x2 = x3 - dx * 0.26;
+            y2 = archY;
+          }
+        } else {
+          // Vertical pair: bow outside right (top->bottom) or left (bottom->top)
+          if (sCy <= tCy) {
+            x0 = sPos.x + NODE_W;
+            y0 = sCy;
+            x3 = tPos.x + NODE_W;
+            y3 = tCy;
+            const archX = Math.max(x0, x3) + arc;
+            x1 = archX;
+            y1 = y0 + dy * 0.26;
+            x2 = archX;
+            y2 = y3 - dy * 0.26;
+          } else {
+            x0 = sPos.x;
+            y0 = sCy;
+            x3 = tPos.x;
+            y3 = tCy;
+            const archX = Math.min(x0, x3) - arc;
+            x1 = archX;
+            y1 = y0 + dy * 0.26;
+            x2 = archX;
+            y2 = y3 - dy * 0.26;
+          }
+        }
+
+        const d = `M ${x0} ${y0} C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3}`;
+        const { mx, my } = cubicMidpoint(x0, y0, x1, y1, x2, y2, x3, y3);
         out.push({
-          key: `ref-${targetId}-${branch.id}`,
+          key: `ref-${branch.id}-${targetId}`,
+          fromId: branch.id,
+          toId: targetId,
           d,
-          mx: (x1 + x2) / 2,
-          my: (y1 + y2) / 2,
-          label: `@ 引用 ×${count}`,
+          mx,
+          my,
+          label: count > 1 ? `@ 引用 ×${count}` : '@ 引用',
         });
       }
     }
@@ -293,7 +532,7 @@ export function OuterBranchCanvas({
     <div className="ts-tab-body">
       <div className="ts-subbar">
         <div className="ts-subbar-l">
-          <strong>外层 · 对话分支拓扑</strong>
+          <strong>对话分支拓扑</strong>
           {rootInfo.roots.length > 0 && onChangeSelectedRoots && (
             <div className="ts-root-filter" ref={filterMenuRef}>
               <button
@@ -360,7 +599,7 @@ export function OuterBranchCanvas({
             </div>
           )}
           <span className="ts-muted-sm">
-            显示 {visibleBranches.length}/{project.branches.length} 条分支（单击切对话，双击进入内层）
+            显示 {visibleBranches.length}/{project.branches.length} 条分支（单击切对话，双击查看分支详情）
           </span>
         </div>
         <div className="ts-subbar-r">
@@ -368,6 +607,16 @@ export function OuterBranchCanvas({
             <input type="checkbox" checked={hideArchived} onChange={onToggleHideArchived} />
             隐藏已归档{archivedCount > 0 ? ` (${archivedCount})` : ''}
           </label>
+          {onLayoutBranches && visibleBranches.length > 1 && (
+            <button
+              type="button"
+              className="ts-btn-outline"
+              onClick={handleAutoLayout}
+              title="按分支树结构自动排列全部可见节点"
+            >
+              整理布局
+            </button>
+          )}
           <button
             type="button"
             className="ts-btn-outline"
@@ -386,10 +635,11 @@ export function OuterBranchCanvas({
       <div
         ref={wrapRef}
         className="ts-canvas-wrap"
-        onWheel={handleWheel}
         onPointerDown={handleBgPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={() => setDragging(undefined)}
+        onLostPointerCapture={() => setDragging(undefined)}
       >
         {visibleBranches.length === 0 ? (
           <div className="ts-empty-center">
@@ -409,21 +659,28 @@ export function OuterBranchCanvas({
                 <marker id="ts-arrow-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="#168779" />
                 </marker>
+                <marker id="ts-arrow-ref-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#9BB5AD" />
+                </marker>
               </defs>
               {forkEdges.map((edge) => (
-                <g key={edge.key}>
-                  <path d={edge.d} className="ts-edge-fork" markerEnd="url(#ts-arrow-fork)" />
-                  <rect x={edge.mx - 38} y={edge.my - 10} width="76" height="20" rx="6" className="ts-edge-label-bg" />
-                  <text x={edge.mx} y={edge.my + 4} textAnchor="middle" className="ts-edge-label-txt">{edge.label}</text>
-                </g>
+                <path key={edge.key} d={edge.d} className="ts-edge-fork" markerEnd="url(#ts-arrow-fork)" />
               ))}
-              {refEdges.map((edge) => (
-                <g key={edge.key}>
-                  <path d={edge.d} className="ts-edge-ref" markerEnd="url(#ts-arrow-ref)" />
-                  <rect x={edge.mx - 34} y={edge.my - 10} width="68" height="20" rx="6" className="ts-edge-label-bg" />
-                  <text x={edge.mx} y={edge.my + 4} textAnchor="middle" className="ts-edge-label-txt">{edge.label}</text>
-                </g>
-              ))}
+              {refEdges.map((edge) => {
+                const stateClass = !focusBranchId
+                  ? 'overview'
+                  : edge.fromId === focusBranchId || edge.toId === focusBranchId
+                    ? 'active'
+                    : 'dimmed';
+                return (
+                  <path
+                    key={edge.key}
+                    d={edge.d}
+                    className={`ts-edge-ref ${stateClass}`}
+                    markerEnd={stateClass === 'dimmed' ? 'url(#ts-arrow-ref-dim)' : 'url(#ts-arrow-ref)'}
+                  />
+                );
+              })}
             </svg>
 
             {visibleBranches.map((branch) => {
@@ -440,9 +697,18 @@ export function OuterBranchCanvas({
                   key={branch.id}
                   className={`ts-bnode ${isRoot ? 'root-node' : ''} ${isSelected ? 'active' : ''} ${branch.status === 'archived' ? 'archived' : ''}`}
                   style={{ left: pos.x, top: pos.y, width: NODE_W }}
-                  onClick={() => onSelectBranch(branch.id)}
-                  onDoubleClick={() => onEnterBranch(branch.id)}
+                  onMouseEnter={() => setHoveredBranchId(branch.id)}
+                  onMouseLeave={() => setHoveredBranchId((cur) => (cur === branch.id ? undefined : cur))}
+                  onClick={() => {
+                    setCanvasFocusBranchId(branch.id);
+                    onSelectBranch(branch.id);
+                  }}
+                  onDoubleClick={(e) => {
+                    if ((e.target as HTMLElement).closest('button, input')) return;
+                    onEnterBranch(branch.id);
+                  }}
                   onPointerDown={(e) => {
+                    if (e.button !== 0) return;
                     if ((e.target as HTMLElement).closest('button, input')) return;
                     e.stopPropagation();
                     onSelectBranch(branch.id);
@@ -467,6 +733,7 @@ export function OuterBranchCanvas({
                       checked={isChecked}
                       title="勾选用于两分支对比"
                       onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
                       onChange={() => onToggleCompare(branch.id)}
                     />
                     {isRoot && <span className="ts-root-badge" title="独立主题根节点">主线</span>}
@@ -476,6 +743,7 @@ export function OuterBranchCanvas({
                         value={editTitle}
                         autoFocus
                         onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
                         onChange={(e) => setEditTitle(e.target.value)}
                         onBlur={() => {
                           if (editTitle.trim() && editTitle.trim() !== branch.title) {
@@ -497,7 +765,7 @@ export function OuterBranchCanvas({
                     ) : (
                       <span
                         className="ts-bnode-title"
-                        title={`${branch.title}（点击右侧编辑图标可重命名）`}
+                        title={`${branch.title}（点击底部「改名」可重命名）`}
                       >
                         {branch.title}
                       </span>
@@ -510,6 +778,7 @@ export function OuterBranchCanvas({
                         e.stopPropagation();
                         cycleStatus(branch);
                       }}
+                      onDoubleClick={(e) => e.stopPropagation()}
                     >
                       {branchStatusLabel[branch.status]}
                     </button>
@@ -523,7 +792,7 @@ export function OuterBranchCanvas({
                     {branch.crossRefs.length > 0 && <span className="ts-mpill">@ {branch.crossRefs.length} 引用</span>}
                   </div>
 
-                  <div className="ts-bnode-foot" onClick={(e) => e.stopPropagation()}>
+                  <div className="ts-bnode-foot" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                     <div className="ts-bnode-mini-acts">
                       <button
                         type="button"
@@ -554,18 +823,49 @@ export function OuterBranchCanvas({
                       </button>
                     </div>
                     <button type="button" className="ts-enter-btn" onClick={() => onEnterBranch(branch.id)}>
-                      进入内层 →
+                      分支详情 →
                     </button>
                   </div>
                 </div>
               );
             })}
+
+            {/* Render edge labels above cards so labels are never occluded by card edges */}
+            <svg className="ts-canvas-svg ts-canvas-svg-labels" aria-hidden="true">
+              {forkEdges.map((edge) => (
+                <g key={`lbl-${edge.key}`}>
+                  <rect x={edge.mx - 38} y={edge.my - 10} width="76" height="20" rx="6" className="ts-edge-label-bg" />
+                  <text x={edge.mx} y={edge.my + 4} textAnchor="middle" className="ts-edge-label-txt">{edge.label}</text>
+                </g>
+              ))}
+              {refEdges.map((edge) => {
+                const showLabel = !focusBranchId || edge.fromId === focusBranchId || edge.toId === focusBranchId;
+                if (!showLabel) return null;
+                const width = edge.label.length > 5 ? 72 : 54;
+                return (
+                  <g key={`lbl-${edge.key}`}>
+                    <rect x={edge.mx - width / 2} y={edge.my - 10} width={width} height="20" rx="6" className="ts-edge-label-bg ref" />
+                    <text x={edge.mx} y={edge.my + 4} textAnchor="middle" className="ts-edge-label-txt ref">{edge.label}</text>
+                  </g>
+                );
+              })}
+            </svg>
           </div>
         )}
 
         <div className="ts-canvas-legend">
-          <span><i className="ts-leg-line" />分叉继承</span>
-          <span><i className="ts-leg-dash" />跨分支 @ 引用</span>
+          <span><i className="ts-leg-line" />分叉继承（父 → 子）</span>
+          <span><i className="ts-leg-dash" />@ 引用（引用方 ┄▶ 来源）</span>
+          {activeCanvasFocusId && refEdges.length > 0 && (
+            <button
+              type="button"
+              className="ts-link-btn"
+              onClick={() => setCanvasFocusBranchId(undefined)}
+              title="点击此处或画布空白处恢复显示全部引用"
+            >
+              显示全部引用
+            </button>
+          )}
         </div>
         <div className="ts-canvas-hud" onPointerDown={(e) => e.stopPropagation()}>
           <button type="button" className="ts-icon-btn" title="缩小" onClick={() => handleStepZoom(0.88)}>−</button>

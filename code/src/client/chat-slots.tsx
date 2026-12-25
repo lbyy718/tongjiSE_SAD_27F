@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
+import { plainExcerpt } from '../domain';
 import type {
   ChatAsideSlotProps,
   ChatNodeLike,
@@ -118,7 +119,7 @@ export function TraceSpaceTurnTail({ sessionId, turn, seq, useChat }: TurnTailSl
         <button
           type="button"
           className={`ts-slot-btn ${star ? 'starred' : ''}`}
-          title={star ? `已标星：${star.starTitle}（点击取消）` : '标星此轮重点，自动同步到内层画布与边缘导航'}
+          title={star ? `已标星：${star.starTitle}（点击取消）` : '标星此轮重点，自动同步到分支详情与边缘导航'}
           onClick={() =>
             handlers.toggleStar?.(sessionId, turnNum, seq, undefined, navItem?.prompt, navItem?.response)
           }
@@ -193,11 +194,17 @@ export function TraceSpaceUserAction({ sessionId, messageId, useChat }: UserActi
   const text = extractNodeText(matched) || navMatch?.prompt || '';
 
   let prevSeq: number | undefined;
-  if (turnNum !== undefined && turnNum > 1 && turnsSnapshot) {
-    const prevTurn = turnsSnapshot.get(turnNum - 1);
-    prevSeq = prevTurn?.end?.seq;
+  if (turnNum !== undefined && turnNum > 1) {
+    if (turnsSnapshot) {
+      const prevTurn = turnsSnapshot.get(turnNum - 1);
+      prevSeq = prevTurn?.end?.seq;
+    }
     if (prevSeq === undefined && matched?.anchorSeq !== undefined && matched.anchorSeq > 1) {
       prevSeq = matched.anchorSeq - 1;
+    }
+    if (prevSeq === undefined) {
+      const branch = bus.project.branches.find((b) => b.sessionId === sessionId);
+      prevSeq = branch?.turnSnapshots.find((s) => s.turn === turnNum - 1)?.seq;
     }
   }
 
@@ -317,6 +324,7 @@ export function TraceSpaceTurnRail({ sessionId, useChat, useProjection }: ChatAs
             aria-label={star ? `跳转到标星第 ${item.turn} 轮：${star.starTitle}` : `跳转到第 ${item.turn} 轮`}
             onPointerEnter={() => setHoverTurn(item.turn)}
             onFocus={() => setHoverTurn(item.turn)}
+            onBlur={() => setHoverTurn(null)}
             onClick={() => runtimeBus.getHandlers().scrollSessionToTurn?.(sessionId, item.turn, item.seq)}
           >
             {star ? '★' : ''}
@@ -330,8 +338,8 @@ export function TraceSpaceTurnRail({ sessionId, useChat, useProjection }: ChatAs
             <span>第 {hovered.turn} 轮</span>
             {hoveredStar && <span className="ts-mp-star">★ {hoveredStar.starTitle}</span>}
           </div>
-          {hovered.prompt && <div className="ts-mp-q">{hovered.prompt}</div>}
-          {hovered.response && <div className="ts-mp-a">{hovered.response}</div>}
+          {hovered.prompt && <div className="ts-mp-q">{plainExcerpt(hovered.prompt, 120)}</div>}
+          {hovered.response && <div className="ts-mp-a">{plainExcerpt(hovered.response, 180)}</div>}
         </div>
       )}
     </div>

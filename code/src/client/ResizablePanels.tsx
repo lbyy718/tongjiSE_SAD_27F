@@ -23,10 +23,11 @@ export function ResizablePanels({ files, content, chat }: { files?: ReactNode; c
   }, []);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(widths)); } catch { /* Layout remains usable in memory. */ } }, [widths]);
   const compact = room > 0 && room < 760;
-  const chatWidth = Math.min(widths[1], Math.max(300, room - (files ? 190 : 0) - 280));
-  const fileWidth = Math.min(widths[0], Math.max(180, room - chatWidth - 280));
+  const centerReserve = 328;
+  const chatWidth = Math.min(widths[1], Math.max(300, room - (files ? 190 : 0) - centerReserve));
+  const fileWidth = Math.min(widths[0], Math.max(180, room - chatWidth - centerReserve));
   function resize(index: number, next: number) {
-    const max = index === 0 ? Math.max(180, room - chatWidth - 280) : Math.max(300, room - (files ? fileWidth : 0) - 280);
+    const max = index === 0 ? Math.max(180, room - chatWidth - centerReserve) : Math.max(300, room - (files ? fileWidth : 0) - centerReserve);
     setWidths((value) => value.map((width, i) => i === index ? Math.max(index === 0 ? 180 : 300, Math.min(max, next)) : width) as [number, number]);
   }
   function start(event: PointerEvent<HTMLDivElement>, index: number) {
@@ -45,9 +46,9 @@ export function ResizablePanels({ files, content, chat }: { files?: ReactNode; c
     resize(index, event.key === 'Home' ? 180 : event.key === 'End' ? room : (index === 0 ? fileWidth : chatWidth) + (event.key === 'ArrowRight' ? 24 : -24) * (index === 0 ? 1 : -1));
   }
   function separator(index: number, label: string) {
-    return <div role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={index === 0 ? 180 : 300} aria-valuemax={Math.max(index === 0 ? 180 : 300, room - 280)} aria-valuenow={Math.round(index === 0 ? fileWidth : chatWidth)} tabIndex={0} className="ts-resizer" onPointerDown={(event) => start(event, index)} onPointerMove={move} onPointerUp={() => { drag.current = undefined; }} onPointerCancel={() => { drag.current = undefined; }} onLostPointerCapture={() => { drag.current = undefined; }} onKeyDown={(event) => key(event, index)} />;
+    return <div role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={index === 0 ? 180 : 300} aria-valuemax={Math.max(index === 0 ? 180 : 300, room - centerReserve)} aria-valuenow={Math.round(index === 0 ? fileWidth : chatWidth)} tabIndex={0} className="ts-resizer" onPointerDown={(event) => start(event, index)} onPointerMove={move} onPointerUp={() => { drag.current = undefined; }} onPointerCancel={() => { drag.current = undefined; }} onLostPointerCapture={() => { drag.current = undefined; }} onKeyDown={(event) => key(event, index)} />;
   }
   return <main ref={root} className={`ts-body ts-resizable ${files ? '' : 'ts-files-hidden'} ${compact ? 'ts-compact-panels' : ''}`} style={{ '--ts-files-width': `${fileWidth}px`, '--ts-chat-width': `${chatWidth}px` } as CSSProperties}>
-    {files}{files && separator(0, '调整文件区宽度')}{content}{separator(1, '调整对话区宽度')}{chat}
+    {files}{!compact && files && separator(0, '调整文件区宽度')}{content}{!compact && separator(1, '调整对话区宽度')}{chat}
   </main>;
 }

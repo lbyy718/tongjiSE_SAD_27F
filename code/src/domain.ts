@@ -164,6 +164,10 @@ export type Command =
       x?: number;
       y?: number;
     }
+  | {
+      type: 'branch.layout';
+      positions: Record<string, { x: number; y: number }>;
+    }
   | { type: 'branch.delete'; branchId: string }
   | { type: 'branch.attachDoc'; branchId: string; docId: string; versionNumber?: number; kind?: 'read' | 'attach'; turn?: number }
   | { type: 'branch.detachDoc'; branchId: string; docId: string }
@@ -292,11 +296,49 @@ export function sha256Hex(input: string): string {
 }
 
 export function normalizeDocPath(raw: string): string {
-  const clean = raw.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+/g, '/');
-  if (!clean || clean.includes('\0') || clean.startsWith('/') || clean.split('/').some((part) => part === '..' || part === '.tracespace')) {
+  const replaced = raw.trim().replace(/\\/g, '/').replace(/\/+/g, '/');
+  if (!replaced || replaced.includes('\0') || replaced.startsWith('/') || /^[a-zA-Z]:/.test(replaced)) {
     throw new Error(`文档路径无效：${raw}`);
   }
-  return clean;
+  const parts = replaced.split('/').filter((part) => part.length > 0 && part !== '.');
+  if (parts.length === 0 || parts.some((part) => part === '..' || part.toLowerCase() === '.tracespace')) {
+    throw new Error(`文档路径无效：${raw}`);
+  }
+  return parts.join('/');
+}
+
+/** Strip common Markdown syntax for clean single-line UI previews and search snippets. */
+export function plainExcerpt(text: string | undefined, maxLen = 140): string {
+  if (!text) return '';
+  const cleaned = text
+    .replace(/```[\s\S]*?```/g, ' [代码片段] ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/(\*\*|__|\*|~~)/g, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
+}
+
+/** Accurate human-readable origin label for a document snapshot version. */
+export function docOriginLabel(ver: DocVersion | undefined): { badge: string; short: string } {
+  if (!ver) return { badge: '工作区读取', short: '读取' };
+  if (ver.originKind === 'backup' || ver.lineage?.action === 'backup') {
+    return { badge: '兜底备份', short: '备份' };
+  }
+  if (ver.lineage?.action === 'import') {
+    return { badge: '工作区读取', short: '读取' };
+  }
+  if (ver.lineage?.action === 'disk-sync') {
+    return { badge: '磁盘同步', short: '同步' };
+  }
+  if (ver.originKind === 'ai' || ver.author === 'ai' || ver.lineage?.action === 'ai-write') {
+    return { badge: 'AI 生成', short: 'AI' };
+  }
+  return { badge: '用户保存', short: '用户' };
 }
 
 export function deriveStarTitle(answer?: string, question?: string, turn?: number): string {
@@ -524,14 +566,35 @@ export function applyCommand(
     if (command.x !== undefined && Number.isFinite(command.x)) branch.x = command.x;
     if (command.y !== undefined && Number.isFinite(command.y)) branch.y = command.y;
     branch.updatedAt = now;
+  } else if (command.type === 'branch.layout') {
+    let changed = false;
+    for (const [bId, pos] of Object.entries(command.positions)) {
+      const target = next.branches.find((item) => item.id === bId);
+      if (!target || !pos) continue;
+      if (Number.isFinite(pos.x) && Number.isFinite(pos.y) && (target.x !== pos.x || target.y !== pos.y)) {
+        target.x = pos.x;
+        target.y = pos.y;
+        changed = true;
+      }
+    }
+    if (!changed) return project;
   } else if (command.type === 'branch.delete') {
     const target = findBranch(command.branchId);
     next.branches = next.branches.filter((item) => item.id !== target.id);
     for (const branch of next.branches) {
       if (branch.parentId === target.id) {
         branch.parentId = target.parentId;
+        delete branch.forkTurn;
+        delete branch.forkAtSeq;
       }
       branch.crossRefs = branch.crossRefs.filter((ref) => ref.targetBranchId !== target.id);
+    }
+    if (next.pendingSessions) {
+      next.pendingSessions = next.pendingSessions.map((pending) =>
+        pending.parentBranchId === target.id
+          ? { ...pending, parentBranchId: target.parentId, forkTurn: undefined, forkAtSeq: undefined }
+          : pending,
+      );
     }
   } else if (command.type === 'branch.attachDoc') {
     const branch = findBranch(command.branchId);
@@ -608,18 +671,17 @@ export function applyCommand(
         item.docId === command.docId &&
         item.versionNumber === command.versionNumber,
     );
-    if (!duplicate) {
-      branch.crossRefs.push({
-        id: idFactory(),
-        targetBranchId: command.targetBranchId,
-        kind: command.kind,
-        turn: command.turn,
-        docId: command.docId,
-        versionNumber: command.versionNumber,
-        label: textRequired(command.label, '引用标签', 160),
-        createdAt: now,
-      });
-    }
+    if (duplicate) return project;
+    branch.crossRefs.push({
+      id: idFactory(),
+      targetBranchId: command.targetBranchId,
+      kind: command.kind,
+      turn: command.turn,
+      docId: command.docId,
+      versionNumber: command.versionNumber,
+      label: textRequired(command.label, '引用标签', 160),
+      createdAt: now,
+    });
     branch.updatedAt = now;
   } else if (command.type === 'branch.removeCrossRef') {
     const branch = findBranch(command.branchId);
@@ -800,9 +862,11 @@ export function applyCommand(
       const branch = findBranch(command.branchId);
       const prev = branch.docLocks[doc.id];
       branch.docLocks[doc.id] = targetVerNum;
+      const isWriteAction =
+        command.action === 'ai-write' || command.action === 'edit' || command.action === 'disk-sync';
       branch.docAccesses.push({
         docId: doc.id,
-        kind: prev && prev !== targetVerNum ? 'write' : command.action === 'ai-write' ? 'write' : 'attach',
+        kind: (prev && prev !== targetVerNum) || isWriteAction ? 'write' : 'attach',
         fromVersion: prev,
         toVersion: targetVerNum,
         turn: command.turn,
@@ -810,6 +874,8 @@ export function applyCommand(
       });
       branch.updatedAt = now;
     }
+  } else {
+    throw new Error(`未知命令类型：${String((command as { type?: unknown }).type ?? '')}`);
   }
 
   next.revision += 1;
@@ -825,6 +891,10 @@ export interface BranchDocBuckets {
 
 export function classifyBranchDocuments(project: Project, branch: Branch): BranchDocBuckets {
   const parent = branch.parentId ? project.branches.find((b) => b.id === branch.parentId) : undefined;
+  const parentForkSnap =
+    parent && branch.forkTurn !== undefined
+      ? parent.turnSnapshots.find((s) => s.turn === branch.forkTurn)
+      : undefined;
   const inputs: BranchDocBuckets['inputs'] = [];
   const iterated: BranchDocBuckets['iterated'] = [];
   const created: BranchDocBuckets['created'] = [];
@@ -834,12 +904,10 @@ export function classifyBranchDocuments(project: Project, branch: Branch): Branc
     if (!doc) continue;
     const accesses = branch.docAccesses.filter((a) => a.docId === docId);
     const v1 = doc.versions[0];
-    const parentHadDoc = parent ? parent.docLocks[docId] !== undefined : false;
     const createdHere =
-      !parentHadDoc &&
-      (accesses.some((a) => a.kind === 'create') ||
-        (v1?.lineage?.branchId === branch.id &&
-          (v1.lineage.action === 'create' || v1.lineage.action === 'ai-write')));
+      accesses.some((a) => a.kind === 'create') ||
+      (v1?.lineage?.branchId === branch.id &&
+        (v1.lineage.action === 'create' || v1.lineage.action === 'ai-write'));
 
     if (createdHere) {
       created.push({ doc, version: lockedVer });
@@ -847,7 +915,12 @@ export function classifyBranchDocuments(project: Project, branch: Branch): Branc
     }
 
     const writeAccesses = accesses.filter((a) => a.kind === 'write');
-    const inheritedVer = parent?.docLocks[docId] ?? accesses[0]?.fromVersion ?? accesses[0]?.toVersion ?? lockedVer;
+    const inheritedVer =
+      parentForkSnap?.docLocks[docId] ??
+      parent?.docLocks[docId] ??
+      accesses[0]?.fromVersion ??
+      accesses[0]?.toVersion ??
+      lockedVer;
     const modifiedHere =
       writeAccesses.length > 0 ||
       doc.versions.some(
@@ -871,9 +944,10 @@ export function classifyBranchDocuments(project: Project, branch: Branch): Branc
 }
 
 /** Build dynamic system prompt context for the active branch. */
-export function branchContext(project: Project, branchId: string): string {
+export function branchContext(project: Project, branchId: string, diskStatuses?: readonly DiskDocStatus[]): string {
   const branch = project.branches.find((item) => item.id === branchId);
   if (!branch) return '';
+  const statusByDoc = new Map((diskStatuses ?? []).map((item) => [item.docId, item]));
   const lines: string[] = [];
   lines.push(`当前分支：${branch.title}（ID: ${branch.id}，状态：${branchStatusLabel[branch.status]}）`);
   if (branch.summary) lines.push(`当前进展概要：${branch.summary}`);
@@ -891,9 +965,16 @@ export function branchContext(project: Project, branchId: string): string {
       const ver = doc?.versions.find((v) => v.number === verNum);
       if (!doc || !ver) continue;
       const latestNum = doc.versions.length;
-      const note = latestNum > verNum ? `（注意：本分支锁定 v${verNum}，工作区最新为 v${latestNum}，请优先以本分支锁定快照为准）` : '';
+      const disk = statusByDoc.get(docId);
+      const diskDrifted = Boolean(disk && (!disk.exists || disk.matchedVersion !== verNum));
+      const behindSnapshot = latestNum > verNum;
+      const note = diskDrifted
+        ? `（注意：本分支锁定 v${verNum}，但工作区硬盘当前内容与 v${verNum} 不一致${!disk?.exists ? '（磁盘文件已缺失）' : disk?.matchedVersion ? `（硬盘当前为 v${disk.matchedVersion}）` : '（硬盘有未存版本的外部修改）'}，请严格以本分支锁定快照 v${verNum} 为准）`
+        : behindSnapshot
+          ? `（注意：本分支锁定 v${verNum}，工作区最新为 v${latestNum}，请优先以本分支锁定快照为准）`
+          : '';
       lines.push(`- ${doc.path} [v${verNum}]${note}`);
-      if (latestNum > verNum && ver.content.length <= 24000) {
+      if ((behindSnapshot || diskDrifted) && ver.content.length <= 24000) {
         lines.push(`  <<< ${doc.path}@v${verNum} 快照正文 >>>\n${ver.content}\n  <<< 结束 >>>`);
       }
     }

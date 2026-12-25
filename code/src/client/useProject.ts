@@ -101,7 +101,33 @@ function buildPreviewProject(): { project: Project; diskStatuses: DiskDocStatus[
   return { project, diskStatuses };
 }
 
-export function useProject(api: ProjectApi | undefined, sessionId: string | undefined, onError: (message: string) => void) {
+function diskStatusesEqual(a: readonly DiskDocStatus[], b: readonly DiskDocStatus[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.docId !== y.docId ||
+      x.path !== y.path ||
+      x.exists !== y.exists ||
+      x.diskSha256 !== y.diskSha256 ||
+      x.matchedVersion !== y.matchedVersion ||
+      x.latestVersion !== y.latestVersion ||
+      x.diskContent !== y.diskContent
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function useProject(
+  api: ProjectApi | undefined,
+  sessionId: string | undefined,
+  onError: (message: string) => void,
+  preferredBranchId?: string,
+  watchChanges?: (sessionId: string, onChange: () => void) => () => void,
+) {
   const initialPreview = useRef(api ? undefined : buildPreviewProject());
   const [project, setProject] = useState<Project>(() => initialPreview.current?.project ?? emptyProject());
   const [diskStatuses, setDiskStatuses] = useState<DiskDocStatus[]>(() => initialPreview.current?.diskStatuses ?? []);
@@ -109,19 +135,39 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
   const [branchId, setBranchId] = useState(() => initialPreview.current?.project.branches[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(!api);
+  const [loadedSessionId, setLoadedSessionId] = useState<string | undefined>(api ? undefined : 'preview');
   const [saveErrorText, setSaveErrorText] = useState('');
   const saveError = Boolean(saveErrorText);
   const current = useRef(project);
+  const currentStatuses = useRef(diskStatuses);
+  const currentLocation = useRef(location);
   const generation = useRef(0);
   const locked = useRef(false);
+  const preferredBranchRef = useRef(preferredBranchId);
+  preferredBranchRef.current = preferredBranchId;
 
-  const receive = useCallback((value: Project, statuses: DiskDocStatus[], path?: string) => {
-    current.current = value;
-    setProject(value);
-    setDiskStatuses(statuses);
-    if (path) setLocation(path);
+  const receive = useCallback((value: Project, statuses: DiskDocStatus[], path?: string, force = false) => {
+    const sameProject = !force && value.revision === current.current.revision && value.branches.length === current.current.branches.length && value.documents.length === current.current.documents.length;
+    const sameStatuses = !force && diskStatusesEqual(statuses, currentStatuses.current);
+    const samePath = path === undefined || path === currentLocation.current;
+    if (sameProject && sameStatuses && samePath) return;
+
+    if (!sameProject) {
+      current.current = value;
+      setProject(value);
+    }
+    if (!sameStatuses) {
+      currentStatuses.current = statuses;
+      setDiskStatuses(statuses);
+    }
+    if (path !== undefined && path !== currentLocation.current) {
+      currentLocation.current = path;
+      setLocation(path);
+    }
     setBranchId((id) => {
-      if (value.branches.some((b) => b.id === id)) return id;
+      if (id && value.branches.some((b) => b.id === id)) return id;
+      const pref = preferredBranchRef.current;
+      if (pref && value.branches.some((b) => b.id === pref)) return pref;
       const real = value.branches.find((b) => !b.sessionId.startsWith('legacy-plan-'));
       return real?.id ?? value.branches[0]?.id ?? '';
     });
@@ -134,6 +180,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
       if (locked.current || result.project.revision < current.current.revision) return;
       receive(result.project, result.diskStatuses, result.location);
       setReady(true);
+      setLoadedSessionId(sessionId);
       setSaveErrorText('');
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause));
@@ -145,15 +192,17 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
     locked.current = false;
     setBusy(false);
     setReady(!api);
+    setLoadedSessionId(api ? undefined : 'preview');
     setSaveErrorText('');
     if (!api) return;
     if (!sessionId) {
-      receive(emptyProject(), []);
+      receive(emptyProject(), [], '', true);
       return;
     }
-    receive(emptyProject(), []);
+    receive(emptyProject(), [], '', true);
     let reading = false;
     let reported = false;
+    let debounceTimer: number | undefined;
     async function sync() {
       if (reading || locked.current) return;
       reading = true;
@@ -162,6 +211,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
         if (generation.current !== scope || locked.current || result.project.revision < current.current.revision) return;
         receive(result.project, result.diskStatuses, result.location);
         setReady(true);
+        setLoadedSessionId(sessionId);
         setSaveErrorText('');
         reported = true;
       } catch (cause) {
@@ -173,42 +223,68 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
         reading = false;
       }
     }
+    const triggerDebouncedSync = () => {
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = undefined;
+        void sync();
+      }, 250);
+    };
     void sync();
-    const interval = window.setInterval(() => void sync(), 1800);
+    const unwatch = watchChanges?.(sessionId, triggerDebouncedSync);
+    const interval = window.setInterval(() => void sync(), 2500);
     const focus = () => void sync();
     window.addEventListener('focus', focus);
     return () => {
       generation.current++;
+      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      unwatch?.();
       window.clearInterval(interval);
       window.removeEventListener('focus', focus);
     };
-  }, [api, sessionId, receive, onError]);
+  }, [api, sessionId, receive, onError, watchChanges]);
 
   async function runMutation<T extends { project: Project; diskStatuses: DiskDocStatus[]; location: string }>(
-    fn: (rev: number) => Promise<T>,
+    fn: (rev: number, effectiveSessionId: string) => Promise<T>,
+    overrideSessionId?: string,
   ): Promise<T> {
     if (locked.current) throw new Error('正在保存，请稍候。');
-    if (api && (!sessionId || !ready)) throw new Error('工作空间服务尚未就绪，请检查工作区会话。');
+    const effectiveSessionId = overrideSessionId ?? sessionId;
+    if (api && (!effectiveSessionId || (!ready && !overrideSessionId))) {
+      throw new Error('工作空间服务尚未就绪，请检查工作区会话。');
+    }
     locked.current = true;
     setBusy(true);
     const scope = generation.current;
     try {
-      const result = await fn(current.current.revision);
+      let baseRev = current.current.revision;
+      if (api && overrideSessionId && (!ready || loadedSessionId !== overrideSessionId)) {
+        const latest = await api.read(overrideSessionId);
+        if (scope === generation.current) {
+          receive(latest.project, latest.diskStatuses, latest.location);
+          baseRev = latest.project.revision;
+        }
+      }
+      const result = await fn(baseRev, effectiveSessionId ?? '');
       if (scope === generation.current) {
         receive(result.project, result.diskStatuses, result.location);
+        setReady(true);
+        if (effectiveSessionId) setLoadedSessionId(effectiveSessionId);
         setSaveErrorText('');
       }
       return result;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
-      if (api && sessionId && scope === generation.current && message.includes('工作空间已变化')) {
+      if (api && effectiveSessionId && scope === generation.current && message.includes('工作空间已变化')) {
         try {
-          const latest = await api.read(sessionId);
+          const latest = await api.read(effectiveSessionId);
           if (scope === generation.current) {
             receive(latest.project, latest.diskStatuses, latest.location);
-            const retried = await fn(latest.project.revision);
+            const retried = await fn(latest.project.revision, effectiveSessionId);
             if (scope === generation.current) {
               receive(retried.project, retried.diskStatuses, retried.location);
+              setReady(true);
+              setLoadedSessionId(effectiveSessionId);
               setSaveErrorText('');
             }
             return retried;
@@ -230,12 +306,12 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
     }
   }
 
-  async function execute(command: Command) {
-    const res = await runMutation(async (rev) => {
-      if (api) return api.command(sessionId!, command, rev);
+  async function execute(command: Command, overrideSessionId?: string) {
+    const res = await runMutation(async (rev, sid) => {
+      if (api) return api.command(sid, command, rev);
       const next = applyCommand(current.current, command, rev, 'user');
       return { project: next, diskStatuses, location };
-    });
+    }, overrideSessionId);
     if (command.type === 'branch.create') {
       const created = res.project.branches.at(-1);
       if (created) setBranchId(created.id);
@@ -312,6 +388,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
   }
 
   const branch = project.branches.find((b) => b.id === branchId);
+  const isSessionLoaded = !api || (ready && Boolean(sessionId) && loadedSessionId === sessionId);
 
   return {
     project,
@@ -322,6 +399,7 @@ export function useProject(api: ProjectApi | undefined, sessionId: string | unde
     branch,
     busy,
     ready,
+    isSessionLoaded,
     saveError,
     saveErrorText,
     refresh,

@@ -1,12 +1,14 @@
+import { useSyncExternalStore } from 'react';
 import { projectContribution } from '../remote';
 import { decodeProject, type Command, type DiskDocStatus } from '../domain';
 import type { ProjectApi, ProjectResult } from '../project-api';
 import { App } from './App';
 import { TraceSpaceTurnTail, TraceSpaceUserAction } from './chat-slots';
 import { SessionSeat } from './Conversation';
-import { SESSION_SLOT, type HostContext, type MainSeatProps } from './host-contract';
-import { createTraceSpaceInputTriggerSource } from './input-trigger';
+import { SESSION_SLOT, type HostContext, type HostWorkspace, type MainSeatProps } from './host-contract';
+import { createTraceSpaceInputTriggerSource, createTraceSpaceUserTextRule } from './input-trigger';
 import { runtimeBus } from './runtime-bus';
+import { TraceSpaceUserRefChip } from './user-text-ref';
 import brandIcon from './assets/tracespace-icon.png';
 
 export const inject = [
@@ -17,6 +19,7 @@ export const inject = [
   'remote.workspaceFiles',
   'layout',
   'uiWorkspace',
+  'uiConversation',
 ];
 
 function SidebarIcon() {
@@ -104,9 +107,11 @@ export function apply(ctx: HostContext): void {
   }
 
   function scrollToTurn(sessionId: string, turn: number, seq?: number) {
-    const doScroll = () => {
+    const findAndScroll = () => {
       const container = document.querySelector(`[data-tracespace-session="${CSS.escape(sessionId)}"]`);
-      const target = container?.querySelector(`[data-turn-tail="${turn}"]`);
+      const target =
+        container?.querySelector(`[data-turn-tail="${turn}"]`) ??
+        container?.querySelector(`[data-ts-turn-bar="${turn}"]`);
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         target.classList.add('ts-turn-flash');
@@ -115,12 +120,24 @@ export function apply(ctx: HostContext): void {
       }
       return false;
     };
-    if (doScroll()) return;
+    if (findAndScroll()) return;
+    let attempts = 0;
+    const pollForTarget = () => {
+      if (findAndScroll()) return;
+      if (++attempts < 12) window.setTimeout(pollForTarget, 120);
+    };
     const liveSession = ctx.sessions.binding?.(sessionId)?.session;
     if (seq !== undefined && liveSession?.loadThrough) {
-      void liveSession.loadThrough(seq).then(() => {
-        window.setTimeout(() => doScroll(), 120);
-      });
+      void liveSession
+        .loadThrough(seq)
+        .then(() => {
+          window.setTimeout(pollForTarget, 120);
+        })
+        .catch(() => {
+          window.setTimeout(pollForTarget, 120);
+        });
+    } else {
+      window.setTimeout(pollForTarget, 120);
     }
   }
 
@@ -141,6 +158,7 @@ export function apply(ctx: HostContext): void {
   };
 
   function ReturnToTraceSpace({ sessionId }: { sessionId: string }) {
+    useSyncExternalStore(runtimeBus.subscribe, runtimeBus.getState, runtimeBus.getState);
     if (!runtimeBus.isTrackedSession(sessionId)) return null;
     return (
       <button
@@ -186,7 +204,72 @@ export function apply(ctx: HostContext): void {
       if (!result.ok) throw new Error(result.error.message ?? result.error.code ?? '文件读取失败');
       return result.value;
     },
+    watchChanges(sessionId: string, onChange: () => void): () => void {
+      const changesFn = remoteFiles.changes;
+      if (typeof changesFn !== 'function') return () => {};
+      const controller = new AbortController();
+      let disposed = false;
+      let disposeSub: (() => void) | undefined;
+      try {
+        const res = (changesFn as (...a: unknown[]) => unknown)(sessionId, { signal: controller.signal });
+        if (typeof res === 'function') {
+          disposeSub = res as () => void;
+        } else if (res && typeof res === 'object') {
+          const obj = res as {
+            subscribe?: (cb: () => void) => (() => void) | void;
+            [Symbol.asyncIterator]?: () => AsyncIterator<unknown>;
+          };
+          if (typeof obj.subscribe === 'function') {
+            const unsub = obj.subscribe(() => {
+              if (!disposed) onChange();
+            });
+            if (typeof unsub === 'function') disposeSub = unsub;
+          } else if (typeof obj[Symbol.asyncIterator] === 'function') {
+            void (async () => {
+              try {
+                for await (const _item of obj as AsyncIterable<unknown>) {
+                  if (disposed) break;
+                  onChange();
+                }
+              } catch {
+                /* stream closed */
+              }
+            })();
+          }
+        }
+      } catch {
+        /* Host may not support changes stream for this session */
+      }
+      return () => {
+        disposed = true;
+        controller.abort();
+        try {
+          disposeSub?.();
+        } catch {
+          /* ignore */
+        }
+      };
+    },
   };
+
+  async function addWorkspace(): Promise<HostWorkspace | null> {
+    const desktopPicker = (
+      globalThis as { __DSH_DIRECTORY_PICKER__?: { pick(): Promise<string | null> } }
+    ).__DSH_DIRECTORY_PICKER__;
+    let pickedPath: string | null = null;
+    if (desktopPicker?.pick) {
+      pickedPath = await desktopPicker.pick();
+    } else if (ctx.uiWorkspace?.pickDirectory) {
+      pickedPath = await ctx.uiWorkspace.pickDirectory();
+    } else {
+      throw new Error('当前宿主环境暂不支持目录选择器，请在 DSH 侧栏添加工作区。');
+    }
+    if (!pickedPath) return null;
+    if (!ctx.workspaces?.create) {
+      throw new Error('当前宿主版本暂不支持从插件注册工作区，请在 DSH 侧栏添加。');
+    }
+    return ctx.workspaces.create({ path: pickedPath });
+  }
 
   function MainSeat(seat: MainSeatProps) {
     return (
@@ -196,6 +279,7 @@ export function apply(ctx: HostContext): void {
           seat,
           projectApi,
           workspaces: ctx.workspaces?.list,
+          addWorkspace: ctx.workspaces?.create ? addWorkspace : undefined,
           files,
           returns,
           openNative: (sessionId: string) => ctx.uiWorkspace?.openSession(sessionId),
@@ -236,15 +320,36 @@ export function apply(ctx: HostContext): void {
   ctx.slots.inject('conversation.chat.user-actions', () =>
     ctx.slots.register({ name: 'conversation.chat.user-actions', id: 'tracespace.rewrite', order: 20 }, TraceSpaceUserAction),
   );
+  ctx.slots.inject('conversation.user.text.node', () =>
+    ctx.slots.register({ name: 'conversation.user.text.node', key: 'tracespace', priority: 100 }, TraceSpaceUserRefChip),
+  );
 
-  // Custom multi-granularity `@` source (⭐ starred turns / 📄 doc versions / 🌿 branches)
+  // Register inline user-text parser so `@[label](tracespace://...)` renders as native ReferenceChip
   ctx.effect?.(() => {
-    const triggers = (ctx.get?.('inputTriggers') ?? ctx.inputTriggers) as HostContext['inputTriggers'];
+    const uiConv = (ctx.get?.('uiConversation') ?? ctx.uiConversation) as HostContext['uiConversation'];
+    if (!uiConv?.userText?.register) return () => {};
+    try {
+      return uiConv.userText.register(createTraceSpaceUserTextRule());
+    } catch {
+      return () => {};
+    }
+  });
+
+  // Custom multi-granularity `@` source (starred turns / branches with drill-down / doc snapshots)
+  const registerTrigger = (targetCtx: HostContext) => {
+    const triggers = (targetCtx.get?.('inputTriggers') ?? targetCtx.inputTriggers) as HostContext['inputTriggers'];
     if (!triggers?.registerSource) return () => {};
     try {
       return triggers.registerSource(createTraceSpaceInputTriggerSource());
     } catch {
       return () => {};
     }
-  });
+  };
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['inputTriggers'], (subCtx) => {
+      subCtx.effect?.(() => registerTrigger(subCtx));
+    });
+  } else {
+    ctx.effect?.(() => registerTrigger(ctx));
+  }
 }

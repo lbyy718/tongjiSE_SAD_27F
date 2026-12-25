@@ -9,8 +9,8 @@ export function fitViewport(points: readonly { x: number; y: number }[], width: 
   if (!points.length) return { x: 36, y: 36, zoom: 1 };
   const left = Math.min(...points.map((point) => point.x));
   const top = Math.min(...points.map((point) => point.y));
-  const contentWidth = Math.max(...points.map((point) => point.x + 220)) - left;
-  const contentHeight = Math.max(...points.map((point) => point.y + 132)) - top;
-  const zoom = Math.min(1, clampZoom(Math.min(Math.max(1, width - 64) / contentWidth, Math.max(1, height - 100) / contentHeight)));
+  const contentWidth = Math.max(...points.map((point) => point.x + 268)) - left;
+  const contentHeight = Math.max(...points.map((point) => point.y + 168)) - top;
+  const zoom = Math.min(1, clampZoom(Math.min(Math.max(1, width - 96) / contentWidth, Math.max(1, height - 116) / contentHeight)));
   return { zoom, x: (width - contentWidth * zoom) / 2 - left * zoom, y: (height - contentHeight * zoom) / 2 - top * zoom };
 }

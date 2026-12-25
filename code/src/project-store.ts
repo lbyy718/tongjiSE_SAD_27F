@@ -38,22 +38,39 @@ async function paths(cwd: string) {
   return { root, directory, file };
 }
 
+function hasInternalDirSegment(relPath: string): boolean {
+  return relPath.split(/[\\/]/).some((part) => part.toLowerCase() === '.tracespace');
+}
+
 /** Resolve a workspace-relative path strictly inside cwd (forbids .., absolute, .tracespace, symlinks escaping root). */
 async function resolveWorkspaceTarget(cwd: string, relPath: string, allowMissing = false): Promise<{ root: string; normalized: string; target: string }> {
   const normalized = normalizeDocPath(relPath);
   const root = await realpath(cwd);
   const candidate = resolve(root, normalized);
   const rel = relative(root, candidate);
-  if (rel === '..' || rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(rel) || rel.split(/[\\/]/).includes('.tracespace')) {
+  if (rel === '..' || rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(rel) || hasInternalDirSegment(rel)) {
     throw new Error('只能访问当前项目工作区内的文档文件。');
   }
   if (!allowMissing) {
     const resolved = await realpath(candidate);
     const resolvedRel = relative(root, resolved);
-    if (resolvedRel === '..' || resolvedRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(resolvedRel) || resolvedRel.split(/[\\/]/).includes('.tracespace')) {
+    if (resolvedRel === '..' || resolvedRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(resolvedRel) || hasInternalDirSegment(resolvedRel)) {
       throw new Error('目标文件通过符号链接越出了当前项目目录。');
     }
     return { root, normalized: resolvedRel.replace(/\\/g, '/'), target: resolved };
+  }
+  // If target already exists (even as a symlink), verify it resolves inside root.
+  try {
+    const stat = await lstat(candidate);
+    if (stat.isSymbolicLink()) {
+      const resolved = await realpath(candidate);
+      const resolvedRel = relative(root, resolved);
+      if (resolvedRel === '..' || resolvedRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(resolvedRel) || hasInternalDirSegment(resolvedRel)) {
+        throw new Error('目标文件通过符号链接越出了当前项目目录。');
+      }
+    }
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
   }
   // Verify nearest existing ancestor stays inside root
   let probe = dirname(candidate);
@@ -61,7 +78,7 @@ async function resolveWorkspaceTarget(cwd: string, relPath: string, allowMissing
     try {
       const realProbe = await realpath(probe);
       const probeRel = relative(root, realProbe);
-      if (probeRel === '..' || probeRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(probeRel)) {
+      if (probeRel === '..' || probeRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(probeRel) || hasInternalDirSegment(probeRel)) {
         throw new Error('目标目录越出了当前项目工作区。');
       }
       break;
@@ -207,15 +224,22 @@ export async function writeDiskFile(cwd: string, filePath: string, content: stri
   return { path: normalized, sha256: nodeSha256(content) };
 }
 
-/** Read current disk content & sha256 if file exists and is valid UTF-8 text. */
-export async function readDiskFileIfExists(cwd: string, filePath: string): Promise<{ exists: false } | { exists: true; content: string; sha256: string }> {
+/** Read current disk content & sha256 if file exists and is valid UTF-8 text. Distinguishes ENOENT from read errors. */
+export async function readDiskFileIfExists(
+  cwd: string,
+  filePath: string,
+): Promise<
+  | { exists: false }
+  | { exists: true; content: string; sha256: string }
+  | { exists: true; unreadableReason: string }
+> {
   try {
     const { content, sha256 } = await importFile(cwd, filePath);
     return { exists: true, content, sha256 };
   } catch (cause) {
     const code = (cause as NodeJS.ErrnoException)?.code;
-    if (code === 'ENOENT') return { exists: false };
-    return { exists: false };
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { exists: false };
+    return { exists: true, unreadableReason: cause instanceof Error ? cause.message : String(cause) };
   }
 }
 
@@ -227,6 +251,9 @@ export async function inspectDiskStatuses(cwd: string, project: Project, include
       const disk = await readDiskFileIfExists(cwd, doc.path);
       if (!disk.exists) {
         return { docId: doc.id, path: doc.path, exists: false, latestVersion };
+      }
+      if ('unreadableReason' in disk) {
+        return { docId: doc.id, path: doc.path, exists: true, latestVersion };
       }
       const matched = doc.versions.find((v) => v.sha256 === disk.sha256)?.number;
       const includeContent = includeDiffContent && matched === undefined && disk.content.length <= 200_000;
@@ -243,26 +270,112 @@ export async function inspectDiskStatuses(cwd: string, project: Project, include
   );
 }
 
+/** Run an async project update + optional disk side effect inside the per-workspace serialized queue. */
+async function updateProjectWithDisk<T>(
+  cwd: string,
+  task: (current: Project) => Promise<{ next: Project; result: T }>,
+): Promise<T> {
+  const root = await realpath(cwd);
+  const previous = queues.get(root) ?? Promise.resolve();
+  const operation = previous.catch(() => {}).then(async () => {
+    const { directory, file } = await paths(root);
+    await mkdir(directory, { recursive: true });
+    const lockPath = join(directory, 'workspace.lock');
+    let lock;
+    try {
+      lock = await open(lockPath, 'wx');
+    } catch {
+      throw new Error('项目正在由其他进程保存。请稍后重试；异常退出遗留的 workspace.lock 需确认无写入进程后移除。');
+    }
+    let temporary: string | undefined;
+    try {
+      let raw: string | undefined;
+      try {
+        raw = await readFile(file, 'utf8');
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause;
+      }
+      const parsedSchema = raw !== undefined ? (JSON.parse(raw) as { schema?: number })?.schema : undefined;
+      const upgrading = parsedSchema === 1 || parsedSchema === 2;
+      const current = raw === undefined ? emptyProject() : upgrading ? upgradeProject(raw) : decodeProject(raw);
+      const { next, result } = await task(current);
+      if (next !== current || upgrading) {
+        if (upgrading) {
+          const backup = join(directory, 'workspace.before-v3.json');
+          try {
+            await writeFile(backup, raw!, { encoding: 'utf8', flag: 'wx' });
+          } catch (cause) {
+            if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause;
+          }
+        }
+        decodeProject(JSON.stringify(next));
+        const serialized = `${JSON.stringify(next, null, 2)}\n`;
+        if (Buffer.byteLength(serialized, 'utf8') > 12_000_000) {
+          throw new Error('项目快照超过 12MB，请精简文档内容；本次更改未保存。');
+        }
+        temporary = join(directory, `${randomUUID()}.tmp`);
+        await writeFile(temporary, serialized, { encoding: 'utf8', flag: 'wx' });
+        await rename(temporary, file);
+        temporary = undefined;
+      }
+      return result;
+    } finally {
+      await lock.close();
+      await unlink(lockPath).catch(() => {});
+      if (temporary) await unlink(temporary).catch(() => {});
+    }
+  });
+  queues.set(root, operation);
+  try {
+    return await operation;
+  } finally {
+    if (queues.get(root) === operation) queues.delete(root);
+  }
+}
+
 /**
- * L1 Rule 1: Save edited document snapshot and optionally write to disk.
+ * L1 Rule 1: Save edited document snapshot and optionally write to disk (serialized under workspace lock).
  */
 export async function saveDocEdit(
   cwd: string,
-  params: { docId: string; branchId: string; content: string; writeToDisk: boolean; revision?: number; author: 'user' | 'ai'; note?: string },
+  params: { docId: string; branchId: string; content: string; writeToDisk: boolean; turn?: number; revision?: number; author: 'user' | 'ai'; note?: string },
 ): Promise<Project> {
   const digest = nodeSha256(params.content);
-  let targetPath = '';
-  const project = await updateProject(cwd, (current) => {
+  return updateProjectWithDisk(cwd, async (current) => {
     if (params.revision !== undefined && current.revision !== params.revision) throw new Error('工作空间已变化，请刷新后重试。');
     const doc = current.documents.find((d) => d.id === params.docId);
     if (!doc) throw new Error('目标文档不存在。');
-    targetPath = doc.path;
-    return applyCommand(
-      current,
+    let next = current;
+    if (params.writeToDisk && params.author === 'ai') {
+      // If disk has unsaved external edits before AI overwrites, preserve a backup snapshot first.
+      const disk = await readDiskFileIfExists(cwd, doc.path);
+      if (disk.exists && !('unreadableReason' in disk) && !doc.versions.some((v) => v.sha256 === disk.sha256)) {
+        next = applyCommand(
+          next,
+          {
+            type: 'doc.saveVersion',
+            docId: params.docId,
+            branchId: params.branchId,
+            content: disk.content,
+            sha256: disk.sha256,
+            updateBranchLock: false,
+            originKind: 'backup',
+            action: 'backup',
+            note: 'AI 覆写硬盘前的自动兜底快照',
+          },
+          next.revision,
+          'user',
+          randomUUID,
+        );
+      }
+    }
+    next = applyCommand(
+      next,
       {
         type: 'doc.saveVersion',
         docId: params.docId,
         branchId: params.branchId,
+        turn: params.turn,
         content: params.content,
         sha256: digest,
         updateBranchLock: true,
@@ -270,15 +383,15 @@ export async function saveDocEdit(
         action: params.author === 'ai' ? 'ai-write' : 'edit',
         note: params.note,
       },
-      current.revision,
+      next.revision,
       params.author,
       randomUUID,
     );
+    if (params.writeToDisk) {
+      await writeDiskFile(cwd, doc.path, params.content);
+    }
+    return { next, result: next };
   });
-  if (params.writeToDisk && targetPath) {
-    await writeDiskFile(cwd, targetPath, params.content);
-  }
-  return project;
 }
 
 /**
@@ -288,13 +401,12 @@ export async function syncDocFromDisk(
   cwd: string,
   params: { docId: string; branchId: string; revision: number },
 ): Promise<Project> {
-  const current = await readProject(cwd);
-  const doc = current.documents.find((d) => d.id === params.docId);
-  if (!doc) throw new Error('目标文档不存在。');
-  const disk = await importFile(cwd, doc.path);
-  return updateProject(cwd, (stored) => {
+  return updateProjectWithDisk(cwd, async (stored) => {
     if (stored.revision !== params.revision) throw new Error('工作空间已变化，请刷新后重试。');
-    return applyCommand(
+    const doc = stored.documents.find((d) => d.id === params.docId);
+    if (!doc) throw new Error('目标文档不存在。');
+    const disk = await importFile(cwd, doc.path);
+    const next = applyCommand(
       stored,
       {
         type: 'doc.saveVersion',
@@ -311,31 +423,35 @@ export async function syncDocFromDisk(
       'user',
       randomUUID,
     );
+    return { next, result: next };
   });
 }
 
 /**
  * L1 Rule 4: Explicitly restore a historical snapshot vN onto disk.
- * If the current disk content is unsaved (hash not matching any existing snapshot), automatically saves a backup snapshot first.
+ * Always validates revision under lock, refuses to overwrite unreadable files without backup,
+ * and saves an automatic backup snapshot if current disk content is unsaved.
  */
 export async function restoreDocVersionToDisk(
   cwd: string,
   params: { docId: string; versionNumber: number; branchId?: string; revision: number },
 ): Promise<{ project: Project; backedUpVersion?: number }> {
-  const snapshotBefore = await readProject(cwd);
-  const doc = snapshotBefore.documents.find((d) => d.id === params.docId);
-  if (!doc) throw new Error('目标文档不存在。');
-  const targetVer = doc.versions.find((v) => v.number === params.versionNumber);
-  if (!targetVer) throw new Error(`文档版本 v${params.versionNumber} 不存在。`);
+  return updateProjectWithDisk(cwd, async (stored) => {
+    if (stored.revision !== params.revision) throw new Error('工作空间已变化，请刷新后重试。');
+    const doc = stored.documents.find((d) => d.id === params.docId);
+    if (!doc) throw new Error('目标文档不存在。');
+    const targetVer = doc.versions.find((v) => v.number === params.versionNumber);
+    if (!targetVer) throw new Error(`文档版本 v${params.versionNumber} 不存在。`);
 
-  const disk = await readDiskFileIfExists(cwd, doc.path);
-  let backedUpVersion: number | undefined;
-  let project = snapshotBefore;
+    const disk = await readDiskFileIfExists(cwd, doc.path);
+    if (disk.exists && 'unreadableReason' in disk) {
+      throw new Error(`无法读取当前硬盘文件进行兜底备份，已中止覆写以防丢数据：${disk.unreadableReason}`);
+    }
 
-  if (disk.exists && !doc.versions.some((v) => v.sha256 === disk.sha256)) {
-    project = await updateProject(cwd, (stored) => {
-      if (stored.revision !== params.revision) throw new Error('工作空间已变化，请刷新后重试。');
-      const next = applyCommand(
+    let next = stored;
+    let backedUpVersion: number | undefined;
+    if (disk.exists && !doc.versions.some((v) => v.sha256 === disk.sha256)) {
+      next = applyCommand(
         stored,
         {
           type: 'doc.saveVersion',
@@ -353,30 +469,56 @@ export async function restoreDocVersionToDisk(
         randomUUID,
       );
       backedUpVersion = next.documents.find((d) => d.id === params.docId)?.versions.length;
-      return next;
-    });
-  }
+    }
 
-  await writeDiskFile(cwd, doc.path, targetVer.content);
-  return { project, backedUpVersion };
+    await writeDiskFile(cwd, doc.path, targetVer.content);
+    return { next, result: { project: next, backedUpVersion } };
+  });
 }
 
-/** Create a brand-new real file on disk and register it in TraceSpace. */
+/** Create a brand-new real file on disk and register it in TraceSpace (validated under lock before touching disk). */
 export async function createDiskDoc(
   cwd: string,
   params: { path: string; title?: string; content: string; branchId?: string; turn?: number; revision?: number; author: 'user' | 'ai'; note?: string },
 ): Promise<Project> {
-  const written = await writeDiskFile(cwd, params.path, params.content);
-  return updateProject(cwd, (stored) => {
+  const normalized = normalizeDocPath(params.path);
+  const digest = nodeSha256(params.content);
+  return updateProjectWithDisk(cwd, async (stored) => {
     if (params.revision !== undefined && stored.revision !== params.revision) throw new Error('工作空间已变化，请刷新后重试。');
-    return applyCommand(
-      stored,
+    let next = stored;
+    const existingDisk = await readDiskFileIfExists(cwd, normalized);
+    if (existingDisk.exists && 'unreadableReason' in existingDisk) {
+      throw new Error(`目标路径已有不可读文件，已中止覆盖：${existingDisk.unreadableReason}`);
+    }
+    const existingDoc = stored.documents.find((d) => d.path === normalized);
+    if (existingDisk.exists && !existingDoc && existingDisk.sha256 !== digest) {
+      // Preserve pre-existing untracked disk file as v1 backup before writing new content.
+      next = applyCommand(
+        next,
+        {
+          type: 'doc.create',
+          path: normalized,
+          title: params.title,
+          content: existingDisk.content,
+          sha256: existingDisk.sha256,
+          branchId: params.branchId,
+          originKind: 'backup',
+          action: 'backup',
+          note: '新建落盘覆盖已有同名文件前的自动兜底快照',
+        },
+        next.revision,
+        'user',
+        randomUUID,
+      );
+    }
+    next = applyCommand(
+      next,
       {
         type: 'doc.create',
-        path: written.path,
+        path: normalized,
         title: params.title,
         content: params.content,
-        sha256: written.sha256,
+        sha256: digest,
         branchId: params.branchId,
         turn: params.turn,
         aiGenerated: params.author === 'ai',
@@ -384,10 +526,12 @@ export async function createDiskDoc(
         action: params.author === 'ai' ? 'ai-write' : 'create',
         note: params.note,
       },
-      stored.revision,
+      next.revision,
       params.author,
       randomUUID,
     );
+    await writeDiskFile(cwd, normalized, params.content);
+    return { next, result: next };
   });
 }
 

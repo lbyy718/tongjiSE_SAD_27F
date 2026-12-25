@@ -3,8 +3,11 @@ import {
   BRANCH_STATUSES,
   branchStatusLabel,
   classifyBranchDocuments,
+  docOriginLabel,
+  plainExcerpt,
   type Branch,
   type BranchStatus,
+  type CrossRef,
   type DiskDocStatus,
   type DocumentRecord,
   type Project,
@@ -23,6 +26,7 @@ export function InnerBranchCanvas({
   onUpdateStarTitle,
   onToggleStar,
   onJumpToTurn,
+  onJumpToCrossRef,
   onStarToDoc,
   onRemoveCrossRef,
   onDetachDoc,
@@ -32,13 +36,14 @@ export function InnerBranchCanvas({
   branch: Branch;
   diskStatuses: readonly DiskDocStatus[];
   onBackOuter: () => void;
-  onOpenDoc: (docId: string, initialMode?: 'read' | 'edit' | 'diff') => void;
+  onOpenDoc: (docId: string, initialMode?: 'read' | 'edit' | 'diff', fromVer?: number, toVer?: number) => void;
   onCiteDoc: (doc: DocumentRecord, versionNumber: number) => void;
   onCiteStar: (star: StarredTurn) => void;
   onUpdateBranch: (patch: { title?: string; summary?: string; status?: BranchStatus }) => void;
   onUpdateStarTitle: (turn: number, starTitle: string) => void;
   onToggleStar: (turn: number) => void;
   onJumpToTurn: (turn: number, seq?: number) => void;
+  onJumpToCrossRef?: (ref: CrossRef) => void;
   onStarToDoc: (star: StarredTurn) => void;
   onRemoveCrossRef: (refId: string) => void;
   onDetachDoc?: (doc: DocumentRecord) => void;
@@ -53,17 +58,24 @@ export function InnerBranchCanvas({
   const diskByDocId = useMemo(() => new Map(diskStatuses.map((s) => [s.docId, s])), [diskStatuses]);
   const parentBranch = branch.parentId ? project.branches.find((b) => b.id === branch.parentId) : undefined;
 
-  function renderDocCard(doc: DocumentRecord, badgeText: string, variant: 'in' | 'iter' | 'out', lockedVer: number) {
+  function renderDocCard(
+    doc: DocumentRecord,
+    badgeText: string,
+    variant: 'in' | 'iter' | 'out',
+    lockedVer: number,
+    fromVer?: number,
+  ) {
     const disk = diskByDocId.get(doc.id);
     const isDirty = Boolean(disk && disk.exists && disk.matchedVersion === undefined);
     const isBehind = Boolean(disk?.matchedVersion && disk.matchedVersion !== lockedVer);
     const ver = doc.versions.find((v) => v.number === lockedVer) ?? doc.versions.at(-1);
+    const origin = docOriginLabel(ver);
 
     return (
       <div
         key={doc.id}
         className={`ts-dcard ${variant}`}
-        onClick={() => onOpenDoc(doc.id, variant === 'iter' ? 'diff' : 'read')}
+        onClick={() => onOpenDoc(doc.id, variant === 'iter' ? 'diff' : 'read', variant === 'iter' ? fromVer : undefined, lockedVer)}
       >
         <div className="ts-dcard-top">
           <span className="ts-dcard-title" title={doc.path}>{doc.title}</span>
@@ -77,9 +89,15 @@ export function InnerBranchCanvas({
           {ver?.lineage?.note ? ` · ${ver.lineage.note}` : ''}
         </div>
         <div className="ts-dcard-foot" onClick={(e) => e.stopPropagation()}>
-          <span>{ver?.author === 'ai' ? 'AI 更新' : '用户保存'} · 共 {doc.versions.length} 版</span>
+          <span>{origin.badge} · 共 {doc.versions.length} 版</span>
           <div className="ts-row-acts">
-            <button type="button" className="ts-mini-btn" onClick={() => onOpenDoc(doc.id, 'diff')}>Diff</button>
+            <button
+              type="button"
+              className="ts-mini-btn"
+              onClick={() => onOpenDoc(doc.id, 'diff', fromVer, lockedVer)}
+            >
+              Diff
+            </button>
             <button type="button" className="ts-mini-btn" onClick={() => onCiteDoc(doc, lockedVer)}>@ 引用</button>
             {onDetachDoc && (
               <button
@@ -101,7 +119,7 @@ export function InnerBranchCanvas({
     <div className="ts-tab-body">
       <div className="ts-subbar">
         <div className="ts-subbar-l">
-          <button type="button" className="ts-crumb-link" onClick={onBackOuter}>← 返回外层对话分支</button>
+          <button type="button" className="ts-crumb-link" onClick={onBackOuter}>← 返回分支画布</button>
           <span className="ts-crumb-sep">/</span>
           <strong>{branch.title}</strong>
           <select
@@ -136,12 +154,18 @@ export function InnerBranchCanvas({
                 autoFocus
                 onChange={(e) => setSummaryDraft(e.target.value)}
                 onBlur={() => {
-                  onUpdateBranch({ summary: summaryDraft.trim() });
+                  const trimmed = summaryDraft.trim();
+                  if (trimmed !== branch.summary.trim()) {
+                    onUpdateBranch({ summary: trimmed });
+                  }
                   setEditingSummary(false);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
-                    onUpdateBranch({ summary: summaryDraft.trim() });
+                    const trimmed = summaryDraft.trim();
+                    if (trimmed !== branch.summary.trim()) {
+                      onUpdateBranch({ summary: trimmed });
+                    }
                     setEditingSummary(false);
                   } else if (e.key === 'Escape') {
                     setSummaryDraft(branch.summary);
@@ -186,14 +210,24 @@ export function InnerBranchCanvas({
               <div className="ts-flow-stack">
                 {buckets.inputs.map(({ doc, version }) => renderDocCard(doc, `v${version}`, 'in', version))}
                 {branch.crossRefs.map((ref) => (
-                  <div key={ref.id} className="ts-dcard ref">
+                  <div
+                    key={ref.id}
+                    className="ts-dcard ref"
+                    title="点击跳转到所引用的分支/轮次"
+                    onClick={() => onJumpToCrossRef?.(ref)}
+                  >
                     <div className="ts-dcard-top">
                       <span className="ts-dcard-title">{ref.label}</span>
                       <span className="ts-mpill">@ 跨分支</span>
                     </div>
-                    <div className="ts-dcard-foot">
+                    <div className="ts-dcard-foot" onClick={(e) => e.stopPropagation()}>
                       <span>{ref.turn ? `第 ${ref.turn} 轮引用` : '分支引用'}</span>
-                      <button type="button" className="ts-mini-btn" onClick={() => onRemoveCrossRef(ref.id)}>移除</button>
+                      <div className="ts-row-acts">
+                        {onJumpToCrossRef && (
+                          <button type="button" className="ts-mini-btn" onClick={() => onJumpToCrossRef(ref)}>查看</button>
+                        )}
+                        <button type="button" className="ts-mini-btn" onClick={() => onRemoveCrossRef(ref.id)}>移除</button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -210,7 +244,7 @@ export function InnerBranchCanvas({
               </div>
               <div className="ts-flow-stack">
                 {buckets.iterated.map(({ doc, fromVersion, toVersion }) =>
-                  renderDocCard(doc, `v${fromVersion} → v${toVersion}`, 'iter', toVersion),
+                  renderDocCard(doc, `v${fromVersion} → v${toVersion}`, 'iter', toVersion, fromVersion),
                 )}
                 {buckets.iterated.length === 0 && (
                   <p className="ts-muted-empty">在本分支中修改已有文档并保存后，将原地升版展示在此（不重复占两列）。</p>
@@ -239,16 +273,20 @@ export function InnerBranchCanvas({
             <span className="ts-muted-sm">在右侧 AI 回复底部点「⭐ 标星」即可加入；双击短标题可编辑</span>
           </div>
           {branch.starredTurns.length === 0 ? (
-            <p className="ts-muted-empty">暂无标星重点。对有价值的结论点「⭐ 标星」，即可用于内层速览、分支对比和跨分支 @ 置顶引用。</p>
+            <p className="ts-muted-empty">暂无标星重点。对有价值的结论点「⭐ 标星」，即可用于分支详情速览、分支对比和跨分支 @ 置顶引用。</p>
           ) : (
             <div className="ts-starred-list">
               {branch.starredTurns.map((star) => {
                 const isEditing = editingStarTurn === star.turn;
+                const excerpt = plainExcerpt(star.answer || star.question, 160);
                 return (
                   <div
                     key={star.turn}
                     className="ts-star-item"
-                    onClick={() => onJumpToTurn(star.turn, star.seq)}
+                    onClick={(e) => {
+                      if (e.detail > 1 || isEditing) return;
+                      onJumpToTurn(star.turn, star.seq);
+                    }}
                   >
                     <div className="ts-star-body">
                       <div className="ts-star-title-line">
@@ -259,14 +297,19 @@ export function InnerBranchCanvas({
                             value={starDraft}
                             autoFocus
                             onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
                             onChange={(e) => setStarDraft(e.target.value)}
                             onBlur={() => {
-                              if (starDraft.trim()) onUpdateStarTitle(star.turn, starDraft.trim());
+                              if (starDraft.trim() && starDraft.trim() !== star.starTitle) {
+                                onUpdateStarTitle(star.turn, starDraft.trim());
+                              }
                               setEditingStarTurn(undefined);
                             }}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
-                                if (starDraft.trim()) onUpdateStarTitle(star.turn, starDraft.trim());
+                                if (starDraft.trim() && starDraft.trim() !== star.starTitle) {
+                                  onUpdateStarTitle(star.turn, starDraft.trim());
+                                }
                                 setEditingStarTurn(undefined);
                               } else if (e.key === 'Escape') {
                                 setEditingStarTurn(undefined);
@@ -277,6 +320,7 @@ export function InnerBranchCanvas({
                           <span
                             className="ts-star-short-tag"
                             title="双击修改短标题"
+                            onClick={(e) => e.stopPropagation()}
                             onDoubleClick={(e) => {
                               e.stopPropagation();
                               setStarDraft(star.starTitle);
@@ -287,9 +331,7 @@ export function InnerBranchCanvas({
                           </span>
                         )}
                       </div>
-                      {(star.answer || star.question) && (
-                        <div className="ts-star-excerpt">{star.answer || star.question}</div>
-                      )}
+                      {excerpt && <div className="ts-star-excerpt">{excerpt}</div>}
                     </div>
                     <div className="ts-row-acts" onClick={(e) => e.stopPropagation()}>
                       <button
