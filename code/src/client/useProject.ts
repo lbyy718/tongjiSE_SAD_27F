@@ -191,15 +191,28 @@ export function useProject(
     const scope = ++generation.current;
     locked.current = false;
     setBusy(false);
-    setReady(!api);
-    setLoadedSessionId(api ? undefined : 'preview');
     setSaveErrorText('');
-    if (!api) return;
+    if (!api) {
+      setReady(true);
+      setLoadedSessionId('preview');
+      return;
+    }
     if (!sessionId) {
+      setReady(false);
+      setLoadedSessionId(undefined);
       receive(emptyProject(), [], '', true);
       return;
     }
-    receive(emptyProject(), [], '', true);
+    // Preserve already-committed project when transitioning from empty-workspace bootstrap (undefined -> first sid)
+    const alreadyHasSession = current.current.branches.some((b) => b.sessionId === sessionId);
+    if (!alreadyHasSession) {
+      setReady(false);
+      setLoadedSessionId(undefined);
+      receive(emptyProject(), [], '', true);
+    } else {
+      setReady(true);
+      setLoadedSessionId(sessionId);
+    }
     let reading = false;
     let reported = false;
     let debounceTimer: number | undefined;

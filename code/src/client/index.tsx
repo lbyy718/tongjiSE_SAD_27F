@@ -283,6 +283,7 @@ export function apply(ctx: HostContext): void {
           files,
           returns,
           openNative: (sessionId: string) => ctx.uiWorkspace?.openSession(sessionId),
+          openHostSettings: () => ctx.layout?.selectPanel('plugins'),
           toggleSidebar: () => ctx.layout?.toggleSidebar(),
           renameSession,
           sendPrompt,

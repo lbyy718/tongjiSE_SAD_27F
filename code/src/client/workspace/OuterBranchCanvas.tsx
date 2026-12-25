@@ -87,6 +87,7 @@ const savedViewports = new Map<string, Viewport>();
 
 export function OuterBranchCanvas({
   workspaceKey = 'default',
+  isReady = true,
   project,
   activeBranchId,
   compareIds,
@@ -104,6 +105,7 @@ export function OuterBranchCanvas({
   onDeleteBranch,
 }: {
   workspaceKey?: string;
+  isReady?: boolean;
   project: Project;
   activeBranchId: string;
   compareIds: readonly string[];
@@ -137,6 +139,7 @@ export function OuterBranchCanvas({
     });
   };
   const didInitialAutoFit = useRef(hasSavedViewport);
+  const justDraggedNodeRef = useRef(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [hoveredBranchId, setHoveredBranchId] = useState<string | undefined>(undefined);
   const [canvasFocusBranchId, setCanvasFocusBranchId] = useState<string | undefined>(undefined);
@@ -246,9 +249,9 @@ export function OuterBranchCanvas({
     return { x: b.x, y: b.y };
   }
 
-  // Auto-fit once on first mount if no viewport has been saved for this workspace yet.
+  // Auto-fit once on first mount when workspace data is ready and no viewport has been saved yet.
   useEffect(() => {
-    if (didInitialAutoFit.current || visibleBranches.length === 0) return;
+    if (!isReady || didInitialAutoFit.current || visibleBranches.length === 0) return;
     const rect = wrapRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
     didInitialAutoFit.current = true;
@@ -259,7 +262,7 @@ export function OuterBranchCanvas({
         rect.height,
       ),
     );
-  }, [visibleBranches]);
+  }, [isReady, visibleBranches]);
 
   // Attach non-passive wheel listener so preventDefault works cleanly without browser warnings.
   useEffect(() => {
@@ -318,8 +321,14 @@ export function OuterBranchCanvas({
     if (!dragging) return;
     if (dragging.kind === 'pan' && !dragging.moved) {
       setCanvasFocusBranchId(undefined);
-    } else if (dragging.kind === 'node' && dragging.moved && (dragging.curX !== dragging.origX || dragging.curY !== dragging.origY)) {
-      onUpdateBranch(dragging.branchId, { x: dragging.curX, y: dragging.curY });
+    } else if (dragging.kind === 'node' && dragging.moved) {
+      justDraggedNodeRef.current = true;
+      window.setTimeout(() => {
+        justDraggedNodeRef.current = false;
+      }, 0);
+      if (dragging.curX !== dragging.origX || dragging.curY !== dragging.origY) {
+        onUpdateBranch(dragging.branchId, { x: dragging.curX, y: dragging.curY });
+      }
     }
     setDragging(undefined);
   }
@@ -700,6 +709,7 @@ export function OuterBranchCanvas({
                   onMouseEnter={() => setHoveredBranchId(branch.id)}
                   onMouseLeave={() => setHoveredBranchId((cur) => (cur === branch.id ? undefined : cur))}
                   onClick={() => {
+                    if (justDraggedNodeRef.current) return;
                     setCanvasFocusBranchId(branch.id);
                     onSelectBranch(branch.id);
                   }}
@@ -711,7 +721,6 @@ export function OuterBranchCanvas({
                     if (e.button !== 0) return;
                     if ((e.target as HTMLElement).closest('button, input')) return;
                     e.stopPropagation();
-                    onSelectBranch(branch.id);
                     e.currentTarget.setPointerCapture?.(e.pointerId);
                     setDragging({
                       kind: 'node',

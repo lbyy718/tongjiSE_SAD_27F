@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +23,8 @@ const {
   applyCommand,
   branchContext,
   classifyBranchDocuments,
+  deriveStarTitle,
+  plainExcerpt,
   normalizeDocPath,
   sha256Hex,
   readProject,
@@ -206,6 +208,75 @@ test('path hardening, unknown command rejection, disk-drift v1 inline injection,
     assert.equal(doc.versions[0].content, '已有外部内容');
     assert.equal(doc.versions[1].content, '新内容');
     assert.equal(await readFile(join(cwd, 'existing.md'), 'utf8'), '新内容');
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('forked branches inherit parent turnSnapshots, star titles strip file URLs, user save backs up drift, and stale locks recover', async () => {
+  // 1. Markdown file links (including truncated ones) are stripped from star titles & excerpts
+  const raw = '依据 [需求文档](<D:/Antigravity-Hub/docs/requirements.md#L1-L5>) 和 [架构草案](<D:/Antig…';
+  assert.equal(deriveStarTitle(raw, '', 1).includes('D:/'), false);
+  assert.equal(plainExcerpt(raw, 120).includes('D:/'), false);
+  assert.match(plainExcerpt(raw, 120), /需求文档.*架构草案/);
+
+  // 2. Child branch inherits parent turnSnapshots up to forkTurn (and < forkTurn for rewrite)
+  let p = act(emptyProject(), { type: 'branch.create', sessionId: 's-parent', title: '父分支' });
+  const parentId = p.branches[0].id;
+  p = act(p, { type: 'branch.recordTurn', branchId: parentId, turn: 1, seq: 10, question: 'Q1', answer: 'A1' });
+  p = act(p, { type: 'branch.recordTurn', branchId: parentId, turn: 2, seq: 20, question: 'Q2', answer: 'A2' });
+  p = act(p, {
+    type: 'branch.create',
+    sessionId: 's-child',
+    title: '子分支',
+    parentId,
+    forkTurn: 1,
+    forkAtSeq: 10,
+    forkKind: 'branch',
+  });
+  const child = p.branches.find((b) => b.sessionId === 's-child');
+  assert.deepEqual(child.turnSnapshots.map((s) => s.turn), [1]);
+  assert.equal(child.turnSnapshots[0].answer, 'A1');
+
+  p = act(p, {
+    type: 'branch.create',
+    sessionId: 's-rewrite',
+    title: '改写分支',
+    parentId,
+    forkTurn: 2,
+    forkAtSeq: 10,
+    forkKind: 'rewrite',
+  });
+  const rewrite = p.branches.find((b) => b.sessionId === 's-rewrite');
+  assert.deepEqual(rewrite.turnSnapshots.map((s) => s.turn), [1]);
+
+  // 3. Stale workspace.lock recovery + user saveDocEdit backs up unsaved external edits
+  const cwd = await mkdtemp(join(root, '.stale-lock-'));
+  try {
+    await mkdir(join(cwd, '.tracespace'), { recursive: true });
+    const lockPath = join(cwd, '.tracespace', 'workspace.lock');
+    await writeFile(lockPath, 'stale');
+    const oldTime = new Date(Date.now() - 30_000);
+    await utimes(lockPath, oldTime, oldTime);
+
+    let stored = await changeProject(cwd, { type: 'branch.create', sessionId: 's-lock', title: '锁恢复' }, 0, 'user');
+    const bId = stored.branches[0].id;
+    stored = await createDiskDoc(cwd, { path: 'docs/a.md', content: 'v1', branchId: bId, revision: stored.revision, author: 'user' });
+    const docId = stored.documents[0].id;
+    await writeFile(join(cwd, 'docs/a.md'), '外部编辑器未存改动');
+    stored = await saveDocEdit(cwd, {
+      docId,
+      branchId: bId,
+      content: '用户编辑保存 v3',
+      writeToDisk: true,
+      revision: stored.revision,
+      author: 'user',
+    });
+    const doc = stored.documents[0];
+    assert.equal(doc.versions.length, 3);
+    assert.equal(doc.versions[1].originKind, 'backup');
+    assert.equal(doc.versions[1].content, '外部编辑器未存改动');
+    assert.equal(doc.versions[2].content, '用户编辑保存 v3');
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

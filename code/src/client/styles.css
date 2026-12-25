@@ -814,6 +814,18 @@
   font-weight: 600;
 }
 
+.ts-tab.pinned {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #ffffff;
+  box-shadow: 4px 0 6px -4px rgba(15, 23, 42, 0.14);
+}
+
+.ts-tab.pinned.active {
+  background: #f0f4f3;
+}
+
 .ts-tab-ico {
   width: 14px;
   height: 14px;
@@ -1881,8 +1893,14 @@
   margin-bottom: 8px;
 }
 
+.ts-cmp-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
 .ts-cmp-table {
   width: 100%;
+  min-width: 480px;
   border-collapse: collapse;
   font-size: 12.5px;
 }
@@ -1891,12 +1909,16 @@
   padding: 8px 10px;
   border-bottom: 1px solid var(--ts-border);
   text-align: left;
+  white-space: nowrap;
 }
 
 .ts-cmp-table th {
   background: var(--ts-tint);
   color: var(--ts-slate);
   font-weight: 700;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ts-cmp-diff-cell {

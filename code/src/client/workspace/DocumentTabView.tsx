@@ -36,7 +36,7 @@ export function DocumentTabView({
   initialCompareFrom?: number;
   initialCompareTo?: number;
   openNonce?: number;
-  onSaveEdit: (params: { docId: string; branchId: string; content: string; writeToDisk: boolean; note?: string }) => Promise<void>;
+  onSaveEdit: (params: { docId: string; branchId: string; content: string; writeToDisk: boolean; note?: string }) => Promise<number | void>;
   onSyncFromDisk: (docId: string, branchId: string) => Promise<void>;
   onRestoreToDisk: (docId: string, versionNumber: number) => Promise<void>;
   onLockVersion: (branchId: string, docId: string, versionNumber: number) => void;
@@ -101,8 +101,8 @@ export function DocumentTabView({
     if (mode !== 'diff') return [];
     if (diffBase === 'disk') {
       if (diskTextForDiff === undefined) return [];
-      // Left side is selected baseline (disk), right side is currently selected snapshot vN
-      return computeLineDiff(diskTextForDiff, currentVersionObj.content);
+      // Compare selected snapshot vN (old) -> current disk content (new), so disk additions are green (+) and deletions are red (-).
+      return computeLineDiff(currentVersionObj.content, diskTextForDiff);
     }
     const baseVer = doc.versions.find((v) => v.number === diffBase) ?? doc.versions[0];
     return computeLineDiff(baseVer.content, currentVersionObj.content);
@@ -119,13 +119,16 @@ export function DocumentTabView({
     if (!activeBranch || saving) return;
     setSaving(true);
     try {
-      await onSaveEdit({
+      const savedVer = await onSaveEdit({
         docId: doc.id,
         branchId: activeBranch.id,
         content: draft,
         writeToDisk,
         note: editNote.trim() || undefined,
       });
+      if (typeof savedVer === 'number' && savedVer >= 1) {
+        setSelectedVer(savedVer);
+      }
       setConfirmDiskChoice(false);
       setMode('read');
     } catch (cause) {
@@ -401,7 +404,7 @@ export function DocumentTabView({
         ) : mode === 'diff' ? (
           <div className="ts-diff-box">
             <div className="ts-diff-head">
-              <span>行级对比（基准 → 当前选中）：</span>
+              <span>{diffBase === 'disk' ? `行级对比（当前选中 v${selectedVer} → 磁盘当前内容）：` : '行级对比（基准 → 当前选中）：'}</span>
               <select
                 className="ts-select"
                 value={String(diffBase)}
@@ -410,9 +413,9 @@ export function DocumentTabView({
                 {doc.versions.map((v) => (
                   <option key={v.id} value={String(v.number)}>基准 v{v.number}</option>
                 ))}
-                {diskStatus?.exists && <option value="disk">磁盘当前内容</option>}
+                {diskStatus?.exists && <option value="disk">与磁盘当前内容对比</option>}
               </select>
-              <span>→ 当前选中 v{selectedVer}</span>
+              <span>{diffBase === 'disk' ? `v${selectedVer} → 磁盘` : `→ 当前选中 v${selectedVer}`}</span>
             </div>
             {diskDiffUnavailable ? (
               <p className="ts-muted-empty">磁盘当前内容过大（超过 200KB）或暂不可读，无法在线预览行级 Diff；可先点击「存为新版本」后对比快照。</p>

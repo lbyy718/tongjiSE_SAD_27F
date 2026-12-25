@@ -15,9 +15,14 @@ function useBusState() {
   return useSyncExternalStore(runtimeBus.subscribe, runtimeBus.getState, runtimeBus.getState);
 }
 
-function extractTurnNumber(turn: TurnTailSlotProps['turn']): number | undefined {
+function extractTurnNumber(turn: unknown): number | undefined {
   if (typeof turn === 'number' && Number.isFinite(turn)) return turn;
-  if (turn && typeof turn === 'object' && typeof turn.turn === 'number') return turn.turn;
+  if (turn && typeof turn === 'object') {
+    const rec = turn as { turn?: unknown; index?: unknown; number?: unknown };
+    if (typeof rec.turn === 'number' && Number.isFinite(rec.turn)) return rec.turn;
+    if (typeof rec.index === 'number' && Number.isFinite(rec.index)) return rec.index;
+    if (typeof rec.number === 'number' && Number.isFinite(rec.number)) return rec.number;
+  }
   return undefined;
 }
 
@@ -104,17 +109,28 @@ export function TraceSpaceTurnTail({ sessionId, turn, seq, useChat }: TurnTailSl
   );
   const handlers = runtimeBus.getHandlers();
 
+  const [forkBusy, setForkBusy] = useState(false);
+
+  function triggerFork(action: () => unknown) {
+    if (forkBusy) return;
+    setForkBusy(true);
+    void Promise.resolve(action()).finally(() => {
+      window.setTimeout(() => setForkBusy(false), 600);
+    });
+  }
+
   return (
     <div className="ts-turn-tail-bar" data-ts-turn-bar={turnNum}>
       <div className="ts-turn-tail-actions">
         <button
           type="button"
           className="ts-slot-btn primary"
+          disabled={forkBusy}
           title="保留截至本轮的对话与文档版本锁，在探索画布长出新分支"
-          onClick={() => handlers.forkFromTurn?.(sessionId, turnNum, seq)}
+          onClick={() => triggerFork(() => handlers.forkFromTurn?.(sessionId, turnNum, seq))}
         >
           <IconBranch />
-          <span>从这里分支</span>
+          <span>{forkBusy ? '分叉中…' : '从这里分支'}</span>
         </button>
         <button
           type="button"
@@ -157,10 +173,11 @@ export function TraceSpaceTurnTail({ sessionId, turn, seq, useChat }: TurnTailSl
             <button
               type="button"
               className="ts-slot-btn proposal-accept"
-              onClick={() => handlers.acceptForkProposal?.(sessionId, { ...proposal, seq: proposal.seq ?? seq })}
+              disabled={forkBusy}
+              onClick={() => triggerFork(() => handlers.acceptForkProposal?.(sessionId, { ...proposal, seq: proposal.seq ?? seq }))}
             >
               <IconBranch />
-              <span>从第 {turnNum} 轮新建分支：{proposal.suggestedTitle}</span>
+              <span>{forkBusy ? '正在分叉…' : `从第 ${turnNum} 轮新建分支：${proposal.suggestedTitle}`}</span>
             </button>
             <button
               type="button"
@@ -189,9 +206,15 @@ export function TraceSpaceUserAction({ sessionId, messageId, useChat }: UserActi
 
   const nodes = nodesSnapshot?.values?.() ?? [];
   const matched = nodes.find((n) => n?.data?.messageId === messageId);
-  const turnNum = matched?.location?.turn ?? matched?.data?.turn;
-  const navMatch = turnNum !== undefined ? navItems.find((i) => i.turn === turnNum) : undefined;
-  const text = extractNodeText(matched) || navMatch?.prompt || '';
+  const rawPromptText = extractNodeText(matched);
+  const directTurn = extractTurnNumber(matched?.location?.turn) ?? extractTurnNumber(matched?.data?.turn);
+  const fallbackNavMatch =
+    directTurn === undefined && rawPromptText
+      ? navItems.find((i) => i.prompt && rawPromptText.startsWith(i.prompt.replace(/…$/, '')))
+      : undefined;
+  const turnNum = directTurn ?? fallbackNavMatch?.turn;
+  const navMatch = turnNum !== undefined ? navItems.find((i) => i.turn === turnNum) : fallbackNavMatch;
+  const text = rawPromptText || navMatch?.prompt || '';
 
   let prevSeq: number | undefined;
   if (turnNum !== undefined && turnNum > 1) {

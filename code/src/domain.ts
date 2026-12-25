@@ -314,6 +314,8 @@ export function plainExcerpt(text: string | undefined, maxLen = 140): string {
     .replace(/```[\s\S]*?```/g, ' [代码片段] ')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\((?:<[^>]+>|[^)]+)\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*$/g, '$1')
+    .replace(/\(<[^)>\n]*[….]*$/g, '')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/(\*\*|__|\*|~~)/g, '')
@@ -342,10 +344,7 @@ export function docOriginLabel(ver: DocVersion | undefined): { badge: string; sh
 }
 
 export function deriveStarTitle(answer?: string, question?: string, turn?: number): string {
-  const source = (answer || question || '')
-    .replace(/[`*_#>\[\]]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const source = plainExcerpt(answer || question || '', 400);
   if (!source) return turn ? `第 ${turn} 轮要点` : '标星重点';
   const sentence = source.split(/[。！？!?\n]/).find((part) => part.trim().length >= 4)?.trim() || source;
   return sentence.length > 28 ? `${sentence.slice(0, 28)}…` : sentence;
@@ -525,6 +524,17 @@ export function applyCommand(
       }
     }
     const pos = nextBranchPosition(next, command.parentId);
+    const inheritedSnapshots: TurnSnapshot[] = parent
+      ? parent.turnSnapshots
+          .filter((snap) => {
+            if (command.forkTurn === undefined) return true;
+            return command.forkKind === 'rewrite' ? snap.turn < command.forkTurn : snap.turn <= command.forkTurn;
+          })
+          .map((snap) => ({
+            ...snap,
+            docLocks: { ...snap.docLocks },
+          }))
+      : [];
     const branch: Branch = {
       id: idFactory(),
       sessionId: textRequired(command.sessionId, '会话标识', 256),
@@ -548,7 +558,7 @@ export function applyCommand(
       })),
       starredTurns: [],
       crossRefs: [],
-      turnSnapshots: [],
+      turnSnapshots: inheritedSnapshots,
       forkProposals: [],
     };
     next.branches.push(branch);
@@ -639,8 +649,8 @@ export function applyCommand(
       branch.starredTurns.splice(existingIdx, 1);
     } else {
       const snap = branch.turnSnapshots.find((item) => item.turn === command.turn);
-      const question = command.question ?? snap?.question;
-      const answer = command.answer ?? snap?.answer;
+      const question = snap?.question || command.question;
+      const answer = snap?.answer || command.answer;
       const starTitle = textOptional(command.starTitle, '标星短标题', 120) || deriveStarTitle(answer, question, command.turn);
       branch.starredTurns.push({
         turn: command.turn,
@@ -891,9 +901,15 @@ export interface BranchDocBuckets {
 
 export function classifyBranchDocuments(project: Project, branch: Branch): BranchDocBuckets {
   const parent = branch.parentId ? project.branches.find((b) => b.id === branch.parentId) : undefined;
+  const parentForkTurn =
+    branch.forkTurn !== undefined
+      ? branch.forkKind === 'rewrite'
+        ? branch.forkTurn - 1
+        : branch.forkTurn
+      : undefined;
   const parentForkSnap =
-    parent && branch.forkTurn !== undefined
-      ? parent.turnSnapshots.find((s) => s.turn === branch.forkTurn)
+    parent && parentForkTurn !== undefined && parentForkTurn >= 1
+      ? parent.turnSnapshots.find((s) => s.turn === parentForkTurn)
       : undefined;
   const inputs: BranchDocBuckets['inputs'] = [];
   const iterated: BranchDocBuckets['iterated'] = [];
@@ -931,9 +947,16 @@ export function classifyBranchDocuments(project: Project, branch: Branch): Branc
           (v.lineage.action === 'edit' || v.lineage.action === 'ai-write' || v.lineage.action === 'disk-sync'),
       );
 
-    if (modifiedHere) {
-      const fromVer = writeAccesses[0]?.fromVersion ?? Math.min(inheritedVer, lockedVer);
-      iterated.push({ doc, fromVersion: fromVer || 1, toVersion: lockedVer });
+    const fromVer = (writeAccesses[0]?.fromVersion ?? Math.min(inheritedVer, lockedVer)) || 1;
+    const lockedVersionByBranch = doc.versions.find(
+      (v) =>
+        v.number === lockedVer &&
+        v.number > 1 &&
+        v.lineage?.branchId === branch.id &&
+        (v.lineage.action === 'edit' || v.lineage.action === 'ai-write' || v.lineage.action === 'disk-sync'),
+    );
+    if (modifiedHere && (fromVer !== lockedVer || Boolean(lockedVersionByBranch))) {
+      iterated.push({ doc, fromVersion: fromVer, toVersion: lockedVer });
       continue;
     }
 

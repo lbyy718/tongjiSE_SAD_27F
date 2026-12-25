@@ -500,7 +500,11 @@ export function registerWorkspaceTool(ctx: Context) {
 
         if (action === 'propose_branch_fork') {
           if (!currentBranch) throw new Error('当前会话尚未绑定分支。');
-          const turnNum = Number(args.turn ?? Math.max(1, currentBranch.turnSnapshots.at(-1)?.turn ?? 1));
+          const rawTurn = args.turn ?? getActiveTurn(sessionId) ?? Math.max(1, currentBranch.turnSnapshots.at(-1)?.turn ?? 1);
+          const turnNum = Number(rawTurn);
+          if (!Number.isSafeInteger(turnNum) || turnNum < 1) {
+            throw new Error('propose_branch_fork 需要大于等于 1 的整数 turn。');
+          }
           const suggestedTitle = String(args.suggestedTitle ?? '').trim();
           const reason = String(args.reason ?? '').trim();
           if (!suggestedTitle || !reason) throw new Error('propose_branch_fork 需要 suggestedTitle 和 reason。');

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   branchStatusLabel,
+  normalizeDocPath,
   plainExcerpt,
   type Branch,
   type CrossRef,
@@ -48,6 +49,7 @@ export interface HostBridge {
   files?: WorkspaceFiles;
   returns?: { getSessionId(): string | undefined; subscribe(listener: () => void): () => void };
   openNative?: (sessionId: string) => void;
+  openHostSettings?: () => void;
   toggleSidebar?: () => void;
   renameSession?: (sessionId: string, title: string) => Promise<void>;
   sendPrompt?: (sessionId: string, text: string) => Promise<void>;
@@ -149,8 +151,19 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     [workspaces, workspaceId],
   );
 
-  // Pick a live sessionId in this workspace to bootstrap host RPC reads
-  const bootstrapSessionId = currentWorkspace?.sessionIds[0] ?? (workspaceId ? localBootstrapSessions[workspaceId] : undefined);
+  // Pick a stable live sessionId per workspace so forking/creating sessions never resets useProject or flashes empty
+  const stableBootstrapRef = useRef<Record<string, string>>({});
+  const bootstrapSessionId = useMemo(() => {
+    if (!workspaceId) return undefined;
+    const liveIds = currentWorkspace?.sessionIds ?? [];
+    const cached = stableBootstrapRef.current[workspaceId];
+    if (cached && (liveIds.includes(cached) || localBootstrapSessions[workspaceId] === cached)) {
+      return cached;
+    }
+    const picked = liveIds[0] ?? localBootstrapSessions[workspaceId];
+    if (picked) stableBootstrapRef.current[workspaceId] = picked;
+    return picked;
+  }, [workspaceId, currentWorkspace?.sessionIds, localBootstrapSessions]);
 
   const store = useProject(host?.projectApi, bootstrapSessionId, notifyError, preferredBranchId, host?.files?.watchChanges);
   const { project, diskStatuses, location, branchId, setBranchId, branch, busy, saveError, saveErrorText, isSessionLoaded } = store;
@@ -550,20 +563,64 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     );
   }
 
-  function openDocTab(docId: string, initialMode: 'read' | 'edit' | 'diff' = 'read', fromVer?: number, toVer?: number) {
-    const doc = project.documents.find((d) => d.id === docId);
+  function replaceTabInPane(pane: PaneId, oldId: string, newTab: CenterTab) {
+    if (pane === 'left') {
+      setLeftTabs((prev) => {
+        const withoutDup = prev.filter((t) => t.id !== newTab.id || t.id === oldId);
+        const idx = withoutDup.findIndex((t) => t.id === oldId);
+        if (idx < 0) return [...withoutDup, newTab];
+        const next = [...withoutDup];
+        next[idx] = newTab;
+        return next;
+      });
+      setLeftActiveId(newTab.id);
+      setFocusedPane('left');
+    } else {
+      setRightTabs((prev) => {
+        const withoutDup = prev.filter((t) => t.id !== newTab.id || t.id === oldId);
+        const idx = withoutDup.findIndex((t) => t.id === oldId);
+        if (idx < 0) return [...withoutDup, newTab];
+        const next = [...withoutDup];
+        next[idx] = newTab;
+        return next;
+      });
+      setRightActiveId(newTab.id);
+      setFocusedPane('right');
+    }
+  }
+
+  function clearDocTabPinnedVersion(docId: string) {
+    const id = `doc:${docId}`;
+    const patch = (tabs: readonly CenterTab[]) =>
+      tabs.map((t) => (t.id === id && t.kind === 'doc' ? { ...t, toVer: undefined, fromVer: undefined } : t));
+    setLeftTabs(patch);
+    setRightTabs(patch);
+  }
+
+  function openDocTab(
+    docId: string,
+    initialMode: 'read' | 'edit' | 'diff' = 'read',
+    fromVer?: number,
+    toVer?: number,
+    docOverride?: DocumentRecord,
+    preferredPane?: PaneId,
+  ) {
+    const doc = docOverride ?? project.documents.find((d) => d.id === docId);
     if (!doc) return;
     const openNonce = ++openNonceRef.current;
-    openOrFocusTab({
-      id: `doc:${doc.id}`,
-      kind: 'doc',
-      docId: doc.id,
-      title: doc.title,
-      initialMode,
-      fromVer,
-      toVer,
-      openNonce,
-    });
+    openOrFocusTab(
+      {
+        id: `doc:${doc.id}`,
+        kind: 'doc',
+        docId: doc.id,
+        title: doc.title,
+        initialMode,
+        fromVer,
+        toVer,
+        openNonce,
+      },
+      preferredPane,
+    );
   }
 
   function openNewMainBranchModal() {
@@ -604,7 +661,6 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
       if (host?.sessions) {
         if (!currentWorkspace) throw new Error('请先在 TraceSpace 或 DSH 中打开一个工作区。');
         sid = await host.sessions.create({ workspaceId: currentWorkspace.workspaceId, cwd: currentWorkspace.path });
-        setLocalBootstrapSessions((prev) => ({ ...prev, [currentWorkspace.workspaceId]: sid }));
         await host.renameSession?.(sid, `[TraceSpace] ${title}`).catch(() => {});
       } else {
         sid = `preview-session-${Date.now()}`;
@@ -618,6 +674,10 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         },
         host?.sessions ? sid : undefined,
       );
+      if (host?.sessions && currentWorkspace && !stableBootstrapRef.current[currentWorkspace.workspaceId]) {
+        stableBootstrapRef.current[currentWorkspace.workspaceId] = sid;
+        setLocalBootstrapSessions((prev) => ({ ...prev, [currentWorkspace.workspaceId]: sid }));
+      }
       const created = nextProject.branches.at(-1);
       setNewBranchModal(undefined);
       if (created) {
@@ -695,15 +755,23 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     }
     setModalSubmitting(true);
     try {
-      const turnNum = rewriteModal.turn ?? 1;
+      const turnNum = typeof rewriteModal.turn === 'number' && Number.isFinite(rewriteModal.turn) ? rewriteModal.turn : undefined;
+      if (turnNum === undefined || turnNum < 1) {
+        notifyError('未能定位该轮次位置，请先刷新或滚动加载对话后重试。');
+        return;
+      }
       const priorSnap = turnNum > 1
         ? sourceBranch.turnSnapshots.find((s) => s.turn === turnNum - 1)
         : undefined;
       const effectivePrevSeq = rewriteModal.prevSeq ?? priorSnap?.seq;
       const title = rewriteModal.newTitle.trim() || `${sourceBranch.title} · 改写分支`;
       let childSessionId: string;
-      const isFirstTurn = turnNum <= 1 || effectivePrevSeq === undefined;
-      if (!isFirstTurn && host?.sessions?.fork) {
+      const isFirstTurn = turnNum <= 1;
+      if (!isFirstTurn && effectivePrevSeq === undefined && host?.sessions?.fork) {
+        notifyError(`未能定位第 ${turnNum} 轮之前的分叉点，请先滚动加载前序对话后重试。`);
+        return;
+      }
+      if (!isFirstTurn && effectivePrevSeq !== undefined && host?.sessions?.fork) {
         childSessionId = await host.sessions.fork({
           sessionId: sourceBranch.sessionId,
           atSeq: effectivePrevSeq,
@@ -914,8 +982,9 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
     const bA = project.branches.find((b) => b.id === compareIds[0]);
     const bB = project.branches.find((b) => b.id === compareIds[1]);
     if (!bA || !bB) return;
+    const sortedIds = [bA.id, bB.id].sort();
     openOrFocusTab({
-      id: `compare:${bA.id}:${bB.id}`,
+      id: `compare:${sortedIds[0]}:${sortedIds[1]}`,
       kind: 'compare',
       branchAId: bA.id,
       branchBId: bB.id,
@@ -1012,10 +1081,11 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         branchId: branch?.id,
         note: '在 TraceSpace 中新建并落盘',
       });
-      const created = next.documents.find((d) => d.path === cleanPath.replace(/\\/g, '/').replace(/^\.\//, ''));
+      const normalized = normalizeDocPath(cleanPath);
+      const created = next.documents.find((d) => d.path === normalized);
       setNewDocModal(undefined);
-      notifyInfo(`已落盘创建文档：${cleanPath}`);
-      if (created) openDocTab(created.id, 'read');
+      notifyInfo(`已落盘创建文档：${normalized}`);
+      if (created) openDocTab(created.id, 'read', undefined, undefined, created);
     } catch (cause) {
       notifyError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -1079,6 +1149,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         }}
         onCreateMainBranch={openNewMainBranchModal}
         onJumpSearch={handleJumpSearch}
+        onOpenHostSettings={host?.openHostSettings}
         onCollapse={() => setSideOpen(false)}
       />
     </aside>
@@ -1139,6 +1210,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
         <OuterBranchCanvas
           key={workspaceId || 'preview'}
           workspaceKey={workspaceId || 'preview'}
+          isReady={!bootstrapSessionId || isSessionLoaded}
           project={project}
           activeBranchId={branchId}
           compareIds={compareIds}
@@ -1151,9 +1223,17 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           onSelectBranch={(id) => setBranchId(id)}
           onEnterBranch={(id) => openInnerTab(id)}
           onNewMainBranch={openNewMainBranchModal}
-          onUpdateBranch={(id, patch) =>
-            void store.execute({ type: 'branch.update', branchId: id, ...patch }).catch((e) => notifyError(String(e)))
-          }
+          onUpdateBranch={(id, patch) => {
+            const target = project.branches.find((b) => b.id === id);
+            void store
+              .execute({ type: 'branch.update', branchId: id, ...patch })
+              .then(() => {
+                if (patch.title && target) {
+                  void host?.renameSession?.(target.sessionId, `[TraceSpace] ${patch.title}`).catch(() => {});
+                }
+              })
+              .catch((e) => notifyError(String(e)));
+          }}
           onLayoutBranches={(positions) =>
             void store
               .execute({ type: 'branch.layout', positions })
@@ -1187,7 +1267,14 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           onCiteDoc={handleCiteDoc}
           onCiteStar={(star) => handleCiteStar(targetBranch, star)}
           onUpdateBranch={(patch) =>
-            void store.execute({ type: 'branch.update', branchId: targetBranch.id, ...patch }).catch((e) => notifyError(String(e)))
+            void store
+              .execute({ type: 'branch.update', branchId: targetBranch.id, ...patch })
+              .then(() => {
+                if (patch.title) {
+                  void host?.renameSession?.(targetBranch.sessionId, `[TraceSpace] ${patch.title}`).catch(() => {});
+                }
+              })
+              .catch((e) => notifyError(String(e)))
           }
           onUpdateStarTitle={(turn, starTitle) =>
             void store.execute({ type: 'branch.updateStarTitle', branchId: targetBranch.id, turn, starTitle }).catch((e) => notifyError(String(e)))
@@ -1233,11 +1320,18 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           initialCompareTo={tab.toVer}
           openNonce={tab.openNonce}
           onSaveEdit={async (params) => {
-            await store.saveDoc(params);
+            const nextProj = await store.saveDoc(params);
+            clearDocTabPinnedVersion(params.docId);
+            const updatedBranch = nextProj.branches.find((b) => b.id === params.branchId);
+            const savedVer =
+              updatedBranch?.docLocks[params.docId] ??
+              nextProj.documents.find((d) => d.id === params.docId)?.versions.length;
             notifyInfo(params.writeToDisk ? '已保存新版本快照并同步写盘' : '已仅保存为本分支新版本快照（未改动硬盘）');
+            return savedVer;
           }}
           onSyncFromDisk={async (docId, bId) => {
             await store.syncDiskDoc({ docId, branchId: bId });
+            clearDocTabPinnedVersion(docId);
             notifyInfo('已将磁盘最新内容存为新快照并更新本分支锁');
           }}
           onRestoreToDisk={async (docId, versionNumber) => {
@@ -1306,8 +1400,19 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
                   .importPaths(branch.id, [tab.path])
                   .then((next) => {
                     const doc = next.documents.find((d) => d.path === tab.path);
-                    closeTab(pane, tab.id);
-                    if (doc) openDocTab(doc.id, 'read');
+                    if (doc) {
+                      const openNonce = ++openNonceRef.current;
+                      replaceTabInPane(pane, tab.id, {
+                        id: `doc:${doc.id}`,
+                        kind: 'doc',
+                        docId: doc.id,
+                        title: doc.title,
+                        initialMode: 'read',
+                        openNonce,
+                      });
+                    } else {
+                      closeTab(pane, tab.id);
+                    }
                     notifyInfo(`已将 ${tab.path} 纳入版本管理并挂载到当前分支`);
                   })
                   .catch((e) => notifyError(String(e)))
@@ -1376,7 +1481,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
                   role="tab"
                   aria-selected={tab.id === paneActiveTab.id}
                   draggable={!isPinned}
-                  className={`ts-tab ${tab.id === paneActiveTab.id ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${dropClass}`}
+                  className={`ts-tab ${isPinned ? 'pinned' : ''} ${tab.id === paneActiveTab.id ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${dropClass}`}
                   onClick={() => selectTab(pane, tab)}
                   onDragStart={(e) => {
                     if (isPinned) {
@@ -1737,7 +1842,7 @@ export function App({ host }: { repo?: WorkspaceRepo; host?: HostBridge }) {
           <button
             type="button"
             className={`ts-rail-btn ${sideOpen && sideTab === 'settings' ? 'active' : ''}`}
-            title="项目设置与 AI 工具权限"
+            title="存储与宿主设置"
             onClick={() => {
               if (sideOpen && sideTab === 'settings') setSideOpen(false);
               else { setSideTab('settings'); setSideOpen(true); }

@@ -72,49 +72,51 @@ export function CompareTabView({
           {allDocIds.length === 0 ? (
             <p className="ts-muted-empty">这两个分支暂未挂载文档。</p>
           ) : (
-            <table className="ts-cmp-table">
-              <thead>
-                <tr>
-                  <th>文档路径</th>
-                  <th>{branchA.title}</th>
-                  <th>{branchB.title}</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allDocIds.map((doc) => {
-                  const vA = branchA.docLocks[doc.id];
-                  const vB = branchB.docLocks[doc.id];
-                  const different = vA !== vB;
-                  return (
-                    <tr key={doc.id}>
-                      <td><code>{doc.path}</code></td>
-                      <td className={different ? 'ts-cmp-diff-cell' : ''}>{vA ? `v${vA}` : '未挂载'}</td>
-                      <td className={different ? 'ts-cmp-diff-cell' : ''}>{vB ? `v${vB}` : '未挂载'}</td>
-                      <td>
-                        {vA && vB && vA !== vB ? (
-                          <button type="button" className="ts-mini-btn" onClick={() => onOpenDocDiff(doc.id, vA, vB)}>
-                            查看 v{vA} ↔ v{vB} Diff
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="ts-mini-btn"
-                            onClick={() => {
-                              const ver = vA ?? vB ?? 1;
-                              if (onOpenDocRead) onOpenDocRead(doc.id, ver);
-                              else onOpenDocDiff(doc.id, ver, ver);
-                            }}
-                          >
-                            打开文档
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="ts-cmp-table-wrap">
+              <table className="ts-cmp-table">
+                <thead>
+                  <tr>
+                    <th>文档路径</th>
+                    <th title={branchA.title}>{branchA.title}</th>
+                    <th title={branchB.title}>{branchB.title}</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allDocIds.map((doc) => {
+                    const vA = branchA.docLocks[doc.id];
+                    const vB = branchB.docLocks[doc.id];
+                    const different = vA !== vB;
+                    return (
+                      <tr key={doc.id}>
+                        <td><code>{doc.path}</code></td>
+                        <td className={different ? 'ts-cmp-diff-cell' : ''}>{vA ? `v${vA}` : '未挂载'}</td>
+                        <td className={different ? 'ts-cmp-diff-cell' : ''}>{vB ? `v${vB}` : '未挂载'}</td>
+                        <td>
+                          {vA && vB && vA !== vB ? (
+                            <button type="button" className="ts-mini-btn" onClick={() => onOpenDocDiff(doc.id, vA, vB)}>
+                              查看 v{vA} ↔ v{vB} Diff
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="ts-mini-btn"
+                              onClick={() => {
+                                const ver = vA ?? vB ?? 1;
+                                if (onOpenDocRead) onOpenDocRead(doc.id, ver);
+                                else onOpenDocDiff(doc.id, ver, ver);
+                              }}
+                            >
+                              打开文档
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
 

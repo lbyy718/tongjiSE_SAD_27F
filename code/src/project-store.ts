@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile, lstat, realpath, open, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile, lstat, stat, realpath, open, unlink } from 'node:fs/promises';
 import { join, relative, isAbsolute, resolve, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { TextDecoder } from 'node:util';
@@ -122,6 +122,33 @@ export async function changeProjectBatch(cwd: string, commands: readonly Command
   });
 }
 
+const LOCK_RETRY_ATTEMPTS = 15;
+const LOCK_RETRY_DELAY_MS = 40;
+const STALE_LOCK_MS = 15_000;
+
+async function acquireWorkspaceLock(lockPath: string) {
+  for (let attempt = 0; attempt < LOCK_RETRY_ATTEMPTS; attempt += 1) {
+    try {
+      return await open(lockPath, 'wx');
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException)?.code !== 'EEXIST') throw cause;
+      try {
+        const info = await stat(lockPath);
+        if (Date.now() - info.mtimeMs > STALE_LOCK_MS) {
+          await unlink(lockPath).catch(() => {});
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (attempt < LOCK_RETRY_ATTEMPTS - 1) {
+        await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_DELAY_MS));
+      }
+    }
+  }
+  throw new Error('项目正在由其他进程保存。请稍后重试；异常退出遗留的 workspace.lock 需确认无写入进程后移除。');
+}
+
 export async function updateProject(cwd: string, update: (current: Project) => Project): Promise<Project> {
   const root = await realpath(cwd);
   const previous = queues.get(root) ?? Promise.resolve();
@@ -129,12 +156,7 @@ export async function updateProject(cwd: string, update: (current: Project) => P
     const { directory, file } = await paths(root);
     await mkdir(directory, { recursive: true });
     const lockPath = join(directory, 'workspace.lock');
-    let lock;
-    try {
-      lock = await open(lockPath, 'wx');
-    } catch {
-      throw new Error('项目正在由其他进程保存。请稍后重试；异常退出遗留的 workspace.lock 需确认无写入进程后移除。');
-    }
+    const lock = await acquireWorkspaceLock(lockPath);
     let temporary: string | undefined;
     try {
       let raw: string | undefined;
@@ -281,12 +303,7 @@ async function updateProjectWithDisk<T>(
     const { directory, file } = await paths(root);
     await mkdir(directory, { recursive: true });
     const lockPath = join(directory, 'workspace.lock');
-    let lock;
-    try {
-      lock = await open(lockPath, 'wx');
-    } catch {
-      throw new Error('项目正在由其他进程保存。请稍后重试；异常退出遗留的 workspace.lock 需确认无写入进程后移除。');
-    }
+    const lock = await acquireWorkspaceLock(lockPath);
     let temporary: string | undefined;
     try {
       let raw: string | undefined;
@@ -346,8 +363,8 @@ export async function saveDocEdit(
     const doc = current.documents.find((d) => d.id === params.docId);
     if (!doc) throw new Error('目标文档不存在。');
     let next = current;
-    if (params.writeToDisk && params.author === 'ai') {
-      // If disk has unsaved external edits before AI overwrites, preserve a backup snapshot first.
+    if (params.writeToDisk) {
+      // If disk has unsaved external edits before overwriting, preserve a backup snapshot first.
       const disk = await readDiskFileIfExists(cwd, doc.path);
       if (disk.exists && !('unreadableReason' in disk) && !doc.versions.some((v) => v.sha256 === disk.sha256)) {
         next = applyCommand(
@@ -361,7 +378,7 @@ export async function saveDocEdit(
             updateBranchLock: false,
             originKind: 'backup',
             action: 'backup',
-            note: 'AI 覆写硬盘前的自动兜底快照',
+            note: params.author === 'ai' ? 'AI 覆写硬盘前的自动兜底快照' : '保存覆写硬盘前的自动兜底快照',
           },
           next.revision,
           'user',

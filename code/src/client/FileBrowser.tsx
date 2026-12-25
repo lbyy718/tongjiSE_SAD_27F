@@ -124,6 +124,7 @@ export function FileBrowser({
   onCreateDoc,
   onCreateMainBranch,
   onJumpSearch,
+  onOpenHostSettings,
   onCollapse,
 }: {
   activeTab: SidePanelTab;
@@ -148,6 +149,7 @@ export function FileBrowser({
   onCreateDoc: () => void;
   onCreateMainBranch?: () => void;
   onJumpSearch: (target: SearchJumpTarget) => void;
+  onOpenHostSettings?: () => void;
   onCollapse: () => void;
 }) {
   const [entries, setEntries] = useState<readonly TreeEntry[]>([]);
@@ -165,6 +167,13 @@ export function FileBrowser({
   const scope = controlledScope ?? internalScope;
   const expandedRef = useRef<readonly string[]>(expanded);
   expandedRef.current = expanded;
+  const entriesCountRef = useRef(0);
+  entriesCountRef.current = entries.length;
+  const docPathsSig = useMemo(
+    () => project.documents.map((d) => d.path).sort().join('\n'),
+    [project.documents],
+  );
+  const prevDocPathsSigRef = useRef(docPathsSig);
 
   function updateExpanded(updater: (prev: readonly string[]) => string[]) {
     const next = updater(expandedRef.current);
@@ -180,9 +189,22 @@ export function FileBrowser({
   useEffect(() => {
     setFilterText('');
     setGlobalQuery('');
+    prevDocPathsSigRef.current = '';
   }, [workspaceKey]);
 
-  // Desktop workspace directory listing (independent of project.documents changes so creating/importing docs never flashes/clears the tree)
+  // Auto-refresh directory listing silently whenever AI or user adds/removes tracked workspace files.
+  useEffect(() => {
+    if (!files || !sessionId) {
+      prevDocPathsSigRef.current = docPathsSig;
+      return;
+    }
+    if (prevDocPathsSigRef.current !== '' && prevDocPathsSigRef.current !== docPathsSig) {
+      setRefreshTick((t) => t + 1);
+    }
+    prevDocPathsSigRef.current = docPathsSig;
+  }, [files, sessionId, docPathsSig]);
+
+  // Desktop workspace directory listing (silent refresh when entries already exist so tree never flashes)
   useEffect(() => {
     if (!files) return;
     const controller = new AbortController();
@@ -193,7 +215,7 @@ export function FileBrowser({
       setLoading(false);
       return () => controller.abort();
     }
-    setLoading(true);
+    if (entriesCountRef.current === 0) setLoading(true);
     files
       .list(sessionId, '.', controller.signal)
       .then(async (result) => {
@@ -517,10 +539,24 @@ export function FileBrowser({
     return (
       <div className="ts-side-panel">
         <div className="ts-pane-head">
-          <span className="ts-pane-title">项目设置与 AI 权限</span>
+          <span className="ts-pane-title">存储与宿主设置</span>
           <button type="button" className="ts-icon-btn" title="收起侧板" onClick={onCollapse}>‹</button>
         </div>
         <div className="ts-side-list ts-settings-body">
+          <div className="ts-setting-card">
+            <div className="ts-setting-title">模型、密钥与审批（跟随 DSH）</div>
+            <p className="ts-setting-desc">大模型、API 凭据、插件管理与工具审批策略均直接复用 DeepSeek Harness 宿主设置（快捷键 <code>Ctrl + ,</code> 可随时打开全局设置）。</p>
+            {onOpenHostSettings && (
+              <button
+                type="button"
+                className="ts-btn-outline"
+                style={{ marginTop: 8, width: '100%' }}
+                onClick={onOpenHostSettings}
+              >
+                打开 DSH 插件与扩展管理 ↗
+              </button>
+            )}
+          </div>
           <div className="ts-setting-card">
             <div className="ts-setting-title">L1 本地快照存储（零 Git 冲突）</div>
             <p className="ts-setting-desc">工作区文件保持真实落盘，版本快照存于 <code>.tracespace/workspace.json</code>（schema v3），不修改用户 Git 历史。</p>
@@ -534,10 +570,6 @@ export function FileBrowser({
               <li>文档落盘：<code>write_or_update_doc</code> 真实写盘并登记新快照</li>
               <li>分叉提议：回复下方生成一键确认分叉按钮</li>
             </ul>
-          </div>
-          <div className="ts-setting-card">
-            <div className="ts-setting-title">模型与审批</div>
-            <p className="ts-setting-desc">大模型选择、密钥凭据与原生工具审批均复用 DSH 宿主设置。</p>
           </div>
         </div>
       </div>
