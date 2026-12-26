@@ -1,0 +1,45 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.4
+skinparam rectangleBackgroundColor #FFFFFF
+skinparam rectangleBorderColor #0F766E
+skinparam defaultFontColor #1E293B
+skinparam padding 8
+skinparam nodesep 18
+skinparam ranksep 38
+
+rectangle "场景 1：插件内编辑保存" as T1 #EEF7F6
+rectangle "生成不可变快照 v(N+1)\n仅更新当前分支版本锁" as S1
+rectangle "可选同步写盘或仅存快照；\n其他分支继续锁定原有版本" as G1 #F8FAFC
+
+rectangle "场景 2：AI 工具在本分支改盘" as T2 #EEF7F6
+rectangle "服务端串行校验路径与版本号\n自动升版并登记读写演进链" as S2
+rectangle "磁盘若含未追踪内容，\n先存兜底备份快照再覆写" as G2 #F8FAFC
+
+rectangle "场景 3：外部编辑器直接改盘" as T3 #FEF3C7
+rectangle "监听 workspaceFiles.changes\n比对磁盘正文与锁版 sha256" as S3
+rectangle "顶栏提示「磁盘已变更」：\n存为新版 或 暂不更新用旧版" as G3 #FEF9E7
+
+rectangle "场景 4：切回旧分支（锁 v1，盘为 v2）" as T4 #F1F5F9
+rectangle "绝不静默覆盖硬盘文件；\n展示 v1 快照与 v1 对比磁盘 Diff" as S4
+rectangle "仅用户显式点击「恢复到硬盘」才写盘，\n且覆写前自动备份当前未入版内容" as G4 #FEF9E7
+
+T1 --> S1
+S1 --> G1
+T2 --> S2
+S2 --> G2
+T3 --> S3
+S3 --> G3
+T4 --> S4
+S4 --> G4
+
+T1 -[hidden]right-> T2
+T2 -[hidden]right-> T3
+T3 -[hidden]right-> T4
+@enduml

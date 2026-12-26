@@ -1,0 +1,53 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.4
+skinparam nodeBackgroundColor #F8FAFC
+skinparam nodeBorderColor #64748B
+skinparam packageBackgroundColor #FFFFFF
+skinparam packageBorderColor #0F766E
+skinparam artifactBackgroundColor #EEF7F6
+skinparam artifactBorderColor #0F766E
+skinparam databaseBackgroundColor #FFFFFF
+skinparam databaseBorderColor #4D756B
+skinparam defaultFontColor #1E293B
+skinparam padding 8
+skinparam nodesep 24
+skinparam ranksep 42
+
+node "成员本机（Windows x64 · DSH Desktop 0.3.0-rc.4）" as PC {
+  package "Electron Renderer（前端视图）" as Ren {
+    artifact "TraceSpace 客户端（lib/client.js）\n三栏工作台、画布与原生插槽\nlocalStorage 按工作区存视图偏好" as Client
+  }
+  package "Cordis 4.2 宿主进程" as HostProc {
+    artifact "TraceSpace 宿主（lib/index.js）\nsession-bridge / project-store\ntracespace_workspace 工具" as Host
+  }
+  package "本地工作区目录（单份真实文件）" as WS {
+    database "项目真实文件（*.md、代码等）\nIDE / Typora / Git 直接读写，无污染" as DiskFiles
+    database ".tracespace/ 独立快照目录\nworkspace.json + workspace.lock" as TsDir
+  }
+  artifact "外部编辑器（Typora / VS Code）" as Editor
+  database "DSH 本地数据\nSession 历史与模型凭据" as DshData
+}
+
+cloud "云端大模型 API\nDeepSeek-V4.1-Flash 等\n凭据不出本机" as LLM
+
+package "后续生产化规划（虚线演进）" as Future #FEF9E7 {
+  artifact "Git Worktree 独立目录隔离\n面向多文件代码并发修改" as Worktree #FFFFFF
+  database "SQLite + 轻量团队共享服务\n成员分享、评论与基线发布" as TeamSvc #FFFFFF
+}
+
+Client <--> Host : typert RPC
+Host <--> TsDir : 原子读写快照与锁
+Host --> DiskFiles : 监听变更 / 显式写盘
+Editor --> DiskFiles : 直接编辑改盘
+Host <--> DshData : 读取会话历史
+Host <--> LLM : HTTPS 模型调用
+Host ..> Worktree : 阶段 P1 扩展
+TsDir ..> TeamSvc : 阶段 P2 迁移
+@enduml

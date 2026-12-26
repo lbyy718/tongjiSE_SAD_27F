@@ -1,0 +1,52 @@
+% 图 8：PoC-4 上下文体积压缩实测双联图（源自 HW3/poc/poc_results.json）
+\begin{tikzpicture}
+  % Left: User bubble character comparison
+  \begin{axis}[
+    name=cleft,
+    width=6.8cm, height=5.3cm,
+    title={\sffamily\bfseries\footnotesize (a) 消息气泡体积：内联展开 vs 短标记胶囊},
+    ybar=4pt, bar width=13pt,
+    symbolic x coords={1 项引用,3 项引用,5 项引用},
+    xtick=data,
+    enlarge x limits=0.24,
+    ymin=0, ymax=3500,
+    ylabel={\sffamily\scriptsize 消息字符数},
+    ymajorgrids=true, grid style={lineGray!60, dashed},
+    tick label style={font=\sffamily\scriptsize},
+    nodes near coords, nodes near coords style={font=\sffamily\tiny},
+    legend style={at={(0.03,0.96)}, anchor=north west, font=\sffamily\scriptsize, draw=lineGray, fill=white},
+    axis line style={slateMuted}
+  ]
+    \addplot[fill=slateMuted!45, draw=slateDark!70] coordinates {
+      (1 项引用,402) (3 项引用,1291) (5 项引用,2010)
+    };
+    \addlegendentry{旧版内联 XML 展开}
+    \addplot[fill=brand, draw=brandDark] coordinates {
+      (1 项引用,101) (3 项引用,245) (5 项引用,399)
+    };
+    \addlegendentry{新版短标记胶囊（-74.9\%$\sim$-81.0\%）}
+  \end{axis}
+
+  % Right: Percentage savings summary (generous xshift for y-tick labels)
+  \begin{axis}[
+    at={(cleft.east)}, anchor=west, xshift=3.2cm,
+    width=6.3cm, height=5.3cm,
+    title={\sffamily\bfseries\footnotesize (b) 后端去重与 \texttt{read} 体积缩减比例},
+    xbar, bar width=15pt,
+    symbolic y coords={4 轮重复引用去重,演示工作区 read,10 分支工作区 read},
+    ytick=data,
+    xmin=0, xmax=116,
+    xlabel={\sffamily\scriptsize 字符数减少比例（\%）},
+    xmajorgrids=true, grid style={lineGray!60, dashed},
+    tick label style={font=\sffamily\scriptsize},
+    nodes near coords={\pgfmathprintnumber\pgfplotspointmeta\%},
+    nodes near coords style={font=\sffamily\scriptsize\bfseries, color=brandDark},
+    axis line style={slateMuted}
+  ]
+    \addplot[fill=brand!80, draw=brandDark] coordinates {
+      (60.3,4 轮重复引用去重)
+      (85.6,演示工作区 read)
+      (93.6,10 分支工作区 read)
+    };
+  \end{axis}
+\end{tikzpicture}

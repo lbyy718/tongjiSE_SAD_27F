@@ -1,0 +1,211 @@
+{
+  "generatedAt": "2026-12-26T08:05:23.450Z",
+  "nodeVersion": "v22.20.0",
+  "poc1": {
+    "demoWorkspace": {
+      "schema": 3,
+      "revision": 37,
+      "branchCount": 2,
+      "documentCount": 3,
+      "oneToOneSessionMapping": true,
+      "diskChecks": [
+        {
+          "path": "需求说明.md",
+          "versionCount": 2,
+          "latestVersion": 2,
+          "rawSha256Matches": false,
+          "lfNormalizedMatches": true,
+          "hasCrlfOnDisk": true,
+          "lineageCount": 2
+        },
+        {
+          "path": "座位规则.md",
+          "versionCount": 3,
+          "latestVersion": 3,
+          "rawSha256Matches": false,
+          "lfNormalizedMatches": true,
+          "hasCrlfOnDisk": true,
+          "lineageCount": 3
+        },
+        {
+          "path": "最终方案.md",
+          "versionCount": 1,
+          "latestVersion": 1,
+          "rawSha256Matches": false,
+          "lfNormalizedMatches": true,
+          "hasCrlfOnDisk": true,
+          "lineageCount": 1
+        }
+      ],
+      "branches": [
+        {
+          "title": "方案A_自由抢座",
+          "status": "exploring",
+          "hasParent": false,
+          "forkTurn": null,
+          "starredCount": 1,
+          "crossRefCount": 0,
+          "turnSnapshotCount": 1,
+          "docLocks": {
+            "需求说明.md": 1,
+            "座位规则.md": 1
+          }
+        },
+        {
+          "title": "方案B_排队候补",
+          "status": "adopted",
+          "hasParent": true,
+          "forkTurn": 1,
+          "starredCount": 1,
+          "crossRefCount": 1,
+          "turnSnapshotCount": 3,
+          "docLocks": {
+            "需求说明.md": 2,
+            "座位规则.md": 3,
+            "最终方案.md": 1
+          }
+        }
+      ]
+    },
+    "schemaMigration": {
+      "migrationMs": 5.064,
+      "backupExact": true,
+      "idempotentRevision": true,
+      "entitiesBefore": 4,
+      "entitiesAfter": 2
+    }
+  },
+  "poc2": {
+    "branchAIsolatedToV1WhileDiskV2": true,
+    "zeroDiskWriteOnBranchSwitch": true,
+    "branchAContextInlinesLockedV1": true,
+    "externalDriftTrials": 10,
+    "externalDriftDetected": 10,
+    "restoreFallbackVersion": 3,
+    "restoreFallbackBackupPreserved": true,
+    "restoreDiskMatchesV1": true,
+    "staleLockRecovered": true,
+    "staleLockRecoveryMs": 2.333,
+    "pathTraversalBlocked": true,
+    "unsafeAiCommandBlocked": true
+  },
+  "poc3": {
+    "diffBenchmarks": [
+      {
+        "lines": 50,
+        "p50Ms": 0.078,
+        "p95Ms": 0.113,
+        "addedLines": 4,
+        "deletedLines": 4,
+        "reconstructedExact": true
+      },
+      {
+        "lines": 200,
+        "p50Ms": 0.307,
+        "p95Ms": 0.498,
+        "addedLines": 14,
+        "deletedLines": 15,
+        "reconstructedExact": true
+      },
+      {
+        "lines": 500,
+        "p50Ms": 0.716,
+        "p95Ms": 1.012,
+        "addedLines": 35,
+        "deletedLines": 38,
+        "reconstructedExact": true
+      },
+      {
+        "lines": 1000,
+        "p50Ms": 1.869,
+        "p95Ms": 2.564,
+        "addedLines": 70,
+        "deletedLines": 75,
+        "reconstructedExact": true
+      },
+      {
+        "lines": 2000,
+        "p50Ms": 6.63,
+        "p95Ms": 7.291,
+        "addedLines": 140,
+        "deletedLines": 150,
+        "reconstructedExact": true
+      }
+    ],
+    "storageScaling": [
+      {
+        "branches": 2,
+        "documents": 5,
+        "totalVersions": 15,
+        "workspaceJsonKB": 175.8,
+        "writeP50Ms": 3.997,
+        "writeP95Ms": 4.961
+      },
+      {
+        "branches": 5,
+        "documents": 5,
+        "totalVersions": 15,
+        "workspaceJsonKB": 191.5,
+        "writeP50Ms": 4.402,
+        "writeP95Ms": 5.124
+      },
+      {
+        "branches": 10,
+        "documents": 5,
+        "totalVersions": 15,
+        "workspaceJsonKB": 217.6,
+        "writeP50Ms": 4.949,
+        "writeP95Ms": 6.875
+      },
+      {
+        "branches": 20,
+        "documents": 5,
+        "totalVersions": 15,
+        "workspaceJsonKB": 269.7,
+        "writeP50Ms": 6.466,
+        "writeP95Ms": 8.376
+      }
+    ]
+  },
+  "poc4": {
+    "bubbleComparison": [
+      {
+        "refCount": 1,
+        "oldInlineChars": 402,
+        "newChipChars": 101,
+        "reductionPct": 74.9
+      },
+      {
+        "refCount": 3,
+        "oldInlineChars": 1291,
+        "newChipChars": 245,
+        "reductionPct": 81
+      },
+      {
+        "refCount": 5,
+        "oldInlineChars": 2010,
+        "newChipChars": 399,
+        "reductionPct": 80.1
+      }
+    ],
+    "multiTurnDedup": {
+      "rawMentionsAcross4Turns": 8,
+      "uniqueInjectedRefs": 3,
+      "withoutDedupChars": 3168,
+      "withDedupChars": 1257,
+      "contextSavedPct": 60.3
+    },
+    "compactReadComparison": {
+      "demoWorkspace": {
+        "fullWorkspaceChars": 13764,
+        "compactReadChars": 1986,
+        "reductionPct": 85.6
+      },
+      "tenBranchWorkspace": {
+        "fullWorkspaceChars": 101661,
+        "compactReadChars": 6501,
+        "reductionPct": 93.6
+      }
+    }
+  }
+}

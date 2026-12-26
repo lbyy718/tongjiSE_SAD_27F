@@ -1,0 +1,31 @@
+@startuml
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.4
+skinparam ParticipantBackgroundColor #EEF7F6
+skinparam ParticipantBorderColor #0F766E
+skinparam SequenceLifeLineBorderColor #94A3B8
+skinparam NoteBackgroundColor #FEF9E7
+skinparam NoteBorderColor #B45309
+skinparam defaultFontColor #1E293B
+
+participant "用户与输入框\n(setDraft)" as U
+participant "客户端插件\n(ReferenceChip)" as FE
+participant "宿主桥接\n(session-bridge)" as BE
+participant "DSH 提示组装\n与大模型" as LLM
+
+U -> FE : 1. 选 @ 菜单或点击引用按钮
+FE --> U : 2. 插入结构化原生胶囊\n序列化为 @[标题](tracespace://...)
+U -> BE : 3. 发送消息（聊天气泡仅显示简洁胶囊，不刷屏）
+BE -> LLM : 4. agent/pre-step 提取标记、按首次顺序去重，\n写入实发 crossRefs
+note over BE, LLM
+  将完整旧版快照或标星正文追加至 systemPrompt.context 尾部；
+  多轮不重复注入、多 Step 工具调用保持不丢、维持高缓存命中率。
+end note
+LLM --> FE : 5. 基于完整跨分支上下文生成回答
+FE --> U : 6. 点击已发气泡胶囊 → 居中弹窗就地预览（保留当前草稿）
+@enduml
