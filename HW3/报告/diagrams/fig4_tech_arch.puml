@@ -1,0 +1,62 @@
+@startuml
+top to bottom direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.4
+skinparam packageStyle rectangle
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #94A3B8
+skinparam componentBackgroundColor #FFFFFF
+skinparam componentBorderColor #0F766E
+skinparam defaultFontColor #1E293B
+skinparam padding 8
+skinparam nodesep 22
+skinparam ranksep 30
+
+package "1. 视图与交互层（React 19 + Vite 7）" as L1 {
+  component "OuterBranchCanvas\n分支拓扑 / 主线筛选" as M1
+  component "InnerBranchCanvas\n文档演进流转 / 标星" as M2
+  component "DocumentTabView / Compare\n无框编辑 / Diff / 三栏对比" as M3
+  component "chat-slots / user-text-ref\n对话插槽与胶囊渲染" as M4
+}
+
+package "2. 共享协议层（TypeScript 窄契约）" as L2 #EEF7F6 {
+  component "tracespace-ref.ts\n短标记编解码与正文解析" as P1
+  component "project-api.ts / remote.ts\nGUI 与宿主统一命令契约" as P2
+  component "workspace-view-state.ts\n多工作区本地视图状态隔离" as P3
+}
+
+package "3. 领域与存储层（Node.js 22 + diff + zod）" as L3 {
+  component "domain.ts\n双概念不可变状态机" as D1
+  component "diff.ts\nMyers 行级差异计算" as D2
+  component "project-store.ts\n串行写盘、锁恢复与备份" as D3
+  component "project-upgrade.ts\nschema 1/2 备份迁移" as D4
+}
+
+package "4. 宿主适配层（Cordis 4.2 + DSH 0.3.0-rc.4）" as L4 #F1F5F9 {
+  component "session-bridge.ts\npre-step / turn-stopping / tools/result" as H1
+  component "host/workspace-tool.ts\nAI 工作区工具与命令白名单" as H2
+  component "DSH 公开插槽接入\n原生文件树 / setDraft / session.fork" as H3
+}
+
+M1 --> P2
+M2 --> P2
+M3 --> P2
+M4 --> P1
+M1 --> P3
+
+P1 --> D1
+P2 --> D1
+P2 --> D3
+D1 --> D2
+D3 --> D4
+
+D1 --> H1
+D3 --> H2
+P1 --> H1
+M4 --> H3
+@enduml

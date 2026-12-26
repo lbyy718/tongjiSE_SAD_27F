@@ -1,0 +1,23 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.6
+skinparam rectangleBorderColor #0F766E
+skinparam defaultFontColor #1E293B
+skinparam padding 10
+skinparam ranksep 32
+
+rectangle "【HW2 中期基线】\n2026-11 已完成\n---\n• 对象画布与方案派生\n• 基础 JSON 快照存储\n• DSH 0.2.2-rc.3 接入" as S0 #F8FAFC
+rectangle "【HW3 当前原型】\n2026-12 已验收\n---\n• 对话分支 + 文档双概念\n• 三栏多标签与双栏分屏\n• 本地快照隔离与改盘检测\n• @ 胶囊与 AI 共享工具\n• DSH 0.3.0-rc.4 实机运行" as S1 #EEF7F6
+rectangle "【阶段 P1 · 近期优先】\n约 2–3 周\n---\n• 快照哈希行尾规范化\n• 依赖升级至 DSH 0.3.x\n• 接入 Git Worktree 独立目录" as S2 #FEF9E7
+rectangle "【阶段 P2 · 生产化】\n约 4–6 周\n---\n• SQLite + 独立内容存储\n• 分支三方合并与冲突视图\n• 轻量团队共享服务与权限\n• 审核发布与备份机制" as S3 #FEF9E7
+
+S0 --> S1
+S1 --> S2
+S2 --> S3
+@enduml

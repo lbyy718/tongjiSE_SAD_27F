@@ -1,0 +1,64 @@
+@startuml
+top to bottom direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.4
+skinparam packageStyle rectangle
+skinparam packageBackgroundColor #F8FAFC
+skinparam packageBorderColor #94A3B8
+skinparam componentBackgroundColor #FFFFFF
+skinparam componentBorderColor #0F766E
+skinparam databaseBackgroundColor #FFFFFF
+skinparam databaseBorderColor #4D756B
+skinparam defaultFontColor #1E293B
+skinparam padding 8
+skinparam nodesep 24
+skinparam ranksep 34
+
+package "展示与交互层（DSH 客户端插件与原生插槽）" as LUI {
+  component "左侧文件与检索栏\n原生文件树 + 版本角标\n跨分支全局检索" as UIFile
+  component "中栏多标签与双栏分屏\n探索画布 / 分支详情\n文档 Diff / 三栏分支对比" as UIMid
+  component "右侧原生对话增强\n轮次与标星边缘导航\n分叉改写 / @ 胶囊与预览" as UIChat
+}
+
+package "共享业务与代理协作层（GUI 与 AI 共用命令规则）" as LSVC #EEF7F6 {
+  component "工作区命令与协调服务\n乐观锁校验 / 批量分发\n磁盘巡检与冲突重试" as Svc
+  component "会话桥接（Session Bridge）\n监听 pre-step 与 tools/result\n解析 @ 标记并尾部注入上下文" as Bridge
+  component "AI 工作区工具\ntracespace_workspace\n检索 / 整理 / 落盘 / 分叉提议" as Tool
+}
+
+package "领域模型与本地存储层（无宿主耦合）" as LDOM {
+  component "双概念领域状态机\nBranch（1:1 Session / 锁 / 标星）\nDocument（不可变快照 / 演进链）" as Domain
+  component "差异与迁移模块\nMyers 行级 Diff 算法\nschema 1/2 自动备份升级" as Diff
+  database "本地快照隔离存储\n.tracespace/workspace.json\n路径安全 / 兜底备份 / 锁恢复" as Store
+}
+
+package "底层运行环境与外部依赖" as LHOST #F1F5F9 {
+  component "DSH 宿主运行能力\nSession 持久化 / 模型调用\n原生工具与审批" as DSH
+  database "本地工作区硬盘文件\n单份真实项目文件\nIDE / Typora / Git 直接读写" as Disk
+  cloud "外部编辑器与云端模型 API" as Ext
+}
+
+UIFile <--> Svc
+UIMid <--> Svc
+UIChat <--> Bridge
+
+Svc <-right-> Bridge
+Bridge <-right-> Tool
+
+Svc --> Domain
+Bridge --> Diff
+Tool --> Store
+
+Domain -right-> Diff
+Diff -right-> Store
+
+Domain <--> DSH
+Store <--> Disk
+DSH <-right-> Ext : 模型推理
+Ext -left-> Disk : 外部改盘
+@enduml
