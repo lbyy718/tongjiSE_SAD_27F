@@ -1,0 +1,22 @@
+% 图 9：HW3 迭代 0-10 问题发现来源统计图
+\begin{tikzpicture}
+  \begin{axis}[
+    width=13.5cm, height=4.6cm,
+    xbar, bar width=18pt,
+    symbolic y coords={静态编译与单元测试拦截,离线交互原型与评审发现,真实宿主与模型实机测试发现},
+    ytick=data,
+    xmin=0, xmax=16,
+    xlabel={\sffamily\scriptsize 迭代 0--10 定位并修正的关键问题数（项）},
+    xmajorgrids=true, grid style={lineGray!60, dashed},
+    tick label style={font=\sffamily\footnotesize},
+    nodes near coords={\pgfmathprintnumber\pgfplotspointmeta 项},
+    nodes near coords style={font=\sffamily\footnotesize\bfseries, color=slateDark},
+    axis line style={slateMuted}
+  ]
+    \addplot[fill=brand!75, draw=brandDark] coordinates {
+      (3,静态编译与单元测试拦截)
+      (5,离线交互原型与评审发现)
+      (13,真实宿主与模型实机测试发现)
+    };
+  \end{axis}
+\end{tikzpicture}

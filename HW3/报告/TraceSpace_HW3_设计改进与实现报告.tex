@@ -1,0 +1,730 @@
+\documentclass[10.5pt, a4paper]{ctexart}
+
+% ======================== 基础页面与版式 ========================
+\usepackage[top=2.2cm, bottom=2.2cm, left=2.1cm, right=2.1cm, headheight=20pt]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{multirow}
+\usepackage{pdflscape}
+\usepackage{needspace}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tcolorbox}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usepackage{pgfplots}
+
+\pgfplotsset{compat=1.18}
+\tcbuselibrary{skins, breakable}
+
+% ======================== 字体配置 ========================
+\setCJKmainfont[AutoFakeBold=2.2]{Microsoft YaHei}
+\setCJKsansfont[AutoFakeBold=2.2]{Microsoft YaHei}
+\setCJKmonofont{Microsoft YaHei}
+\setmainfont{Segoe UI}
+\setsansfont{Segoe UI}
+\setmonofont[Scale=0.88]{Consolas}
+
+% ======================== 配色方案 ========================
+\definecolor{brand}{HTML}{0F766E}
+\definecolor{brandDark}{HTML}{115E59}
+\definecolor{brandLight}{HTML}{EEF7F6}
+\definecolor{brandMid}{HTML}{C6E7E3}
+\definecolor{slateDark}{HTML}{1E293B}
+\definecolor{slateMuted}{HTML}{475569}
+\definecolor{slateBg}{HTML}{F8FAFC}
+\definecolor{lineGray}{HTML}{CBD5E1}
+\definecolor{amberAccent}{HTML}{B45309}
+\definecolor{amberBg}{HTML}{FEF3C7}
+
+% ======================== 超链接与段落 ========================
+\hypersetup{
+  colorlinks=true,
+  linkcolor=brandDark,
+  urlcolor=brand,
+  citecolor=brandDark,
+  pdftitle={TraceSpace 设计改进与实现报告（Assignment 3）},
+  pdfauthor={同济大学软件学院 · 第 20 组}
+}
+
+\linespread{1.32}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.4em, itemsep=2.5pt, topsep=3pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=1.6em, itemsep=2.5pt, topsep=3pt, parsep=0pt}
+\renewcommand{\arraystretch}{1.28}
+
+% ======================== 标题样式 ========================
+\titleformat{\section}
+  {\Large\bfseries\color{slateDark}}
+  {\colorbox{brand}{\makebox[1.4em][c]{\color{white}\thesection}}\hspace{0.55em}}
+  {0pt}
+  {}
+  [\vspace{3pt}{\color{brandMid}\titlerule[1pt]}]
+\titlespacing*{\section}{0pt}{18pt}{8pt}
+
+\titleformat{\subsection}
+  {\large\bfseries\color{brandDark}}
+  {\thesubsection\hspace{0.5em}}
+  {0pt}
+  {}
+\titlespacing*{\subsection}{0pt}{12pt}{5pt}
+
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{slateDark}}
+  {\thesubsubsection\hspace{0.45em}}
+  {0pt}
+  {}
+\titlespacing*{\subsubsection}{0pt}{8pt}{3pt}
+
+% ======================== 图表标题样式 ========================
+\captionsetup{
+  font={small, sf},
+  labelfont={bf, color=brandDark},
+  textfont={color=slateDark},
+  skip=6pt
+}
+
+% ======================== 页眉页脚 ========================
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{slateMuted}TraceSpace · 设计改进与实现报告（Assignment 3）}
+\fancyhead[R]{\footnotesize\color{slateMuted}\nouppercase{\leftmark}}
+\fancyfoot[L]{\footnotesize\color{slateMuted}系统分析与设计（CST3487）· 第 20 组}
+\fancyfoot[R]{\footnotesize\color{slateMuted}第 \thepage\ 页 / 共 \pageref{LastPage} 页}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{lineGray}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0.4pt}
+\renewcommand{\footrule}{\hbox to\headwidth{\color{lineGray}\leaders\hrule height \footrulewidth\hfill}}
+\renewcommand{\sectionmark}[1]{\markboth{\thesection\ #1}{}}
+
+% ======================== 信息框组件 ========================
+\newtcolorbox{summarybox}[1][核心指引]{
+  enhanced, breakable,
+  colback=brandLight, colframe=brand,
+  leftrule=3pt, rightrule=0.4pt, toprule=0.4pt, bottomrule=0.4pt,
+  arc=3pt, left=10pt, right=10pt, top=7pt, bottom=7pt,
+  title={\small\bfseries #1},
+  coltitle=white, colbacktitle=brand,
+  attach boxed title to top left={yshift=-2mm, xshift=10pt},
+  boxed title style={arc=2.5pt, boxrule=0pt, left=6pt, right=6pt, top=2pt, bottom=2pt}
+}
+
+\newtcolorbox{warnbox}[1][边界与说明]{
+  enhanced, breakable,
+  colback=amberBg!45, colframe=amberAccent!80,
+  leftrule=3pt, rightrule=0.4pt, toprule=0.4pt, bottomrule=0.4pt,
+  arc=3pt, left=9pt, right=9pt, top=6pt, bottom=6pt,
+  fonttitle=\small\bfseries\color{amberAccent},
+  title={#1}, colbacktitle=amberBg!45
+}
+
+% ======================== 表格辅助列 ========================
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% ======================== 封面页 ========================
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{tikzpicture}[remember picture, overlay]
+  \fill[brand] (current page.north west) rectangle ([xshift=1.1cm]current page.south west);
+  \fill[brandLight] ([xshift=1.1cm, yshift=-6.5cm]current page.north west) rectangle ([yshift=-10.3cm]current page.north east);
+\end{tikzpicture}
+
+\vspace*{1.8cm}
+\hspace*{0.8cm}\begin{minipage}{0.88\textwidth}
+  {\small\bfseries\color{brand} SYSTEM ANALYSIS AND DESIGN · CST3487 · ASSIGNMENT 3}\\[0.5cm]
+  {\fontsize{30}{36}\selectfont\bfseries\color{slateDark} TraceSpace}\\[0.35cm]
+  {\fontsize{19}{25}\selectfont\bfseries\color{brandDark} 设计改进与实现报告}\\[0.3cm]
+  {\normalsize\color{slateMuted} Part III: Design Refinement and Implementation}
+
+  \vspace{1.7cm}
+  \begin{minipage}{0.95\textwidth}
+    {\large\bfseries\color{slateDark} 分支式对话与文档版本化工作空间}\\[0.35cm]
+    {\normalsize\color{slateMuted} 基于 DeepSeek Harness（DSH）桌面宿主插件实现，支持对话分支拓扑、重点轮次标星、本地文档快照隔离、跨分支 \texttt{@} 胶囊引用与人机共享工作区工具。}
+  \end{minipage}
+
+  \vspace{2.4cm}
+  \begin{tabular}{@{}L{2.8cm}L{10.6cm}@{}}
+    \toprule[1pt]
+    \textbf{\color{brandDark}课程名称} & 系统分析与设计（教学班 42036701，任课教师：刘岩） \\
+    \textbf{\color{brandDark}项目小组} & 第 20 组（Course Project 20） \\
+    \textbf{\color{brandDark}小组成员} & 桑治、李柏言、赵晨瑞、庞乐鸣 \\
+    \textbf{\color{brandDark}报告日期} & 2026 年 12 月 26 日 \\
+    \textbf{\color{brandDark}代码仓库} & \url{https://github.com/lbyy718/tongjiSE_SAD_27F}（分支 \texttt{main}，提交 \href{https://github.com/lbyy718/tongjiSE_SAD_27F/tree/06c53622c3d6ef2abcbf9c4cf8fea220898b7df0}{\texttt{06c5362}}） \\
+    \textbf{\color{brandDark}实机演示视频} & \texttt{HW3/演示视频/output/}\allowbreak\texttt{TraceSpace\_HW3\_演示视频.mp4}（1080P，2 分 58.6 秒） \\
+    \textbf{\color{brandDark}宿主验证环境} & DeepSeek Harness Desktop \texttt{0.3.0-rc.4}（Windows x64）、Node.js \texttt{v22.20.0} \\
+    \bottomrule[1pt]
+  \end{tabular}
+\end{minipage}
+\end{titlepage}
+
+% ======================== 目录 ========================
+\pagenumbering{roman}
+\setcounter{tocdepth}{2}
+{\setlength{\parskip}{1.5pt}\linespread{1.14}\selectfont\tableofcontents}
+\newpage
+\pagenumbering{arabic}
+
+% ======================== 第 1 章：摘要 ========================
+\section{项目摘要（Summary）}
+
+在日常使用大模型反复修改需求文档、设计方案或代码的过程中，传统线性聊天界面存在两个明显不便：一是中途想换一种思路尝试时，容易在长对话里覆盖或冲淡原有上下文，事后难以回查当时依据了哪一版资料；二是外部编辑器修改硬盘文件后，对话历史与磁盘正文容易脱节，本人隔段时间或队友接手时难以判断前后改了什么。TraceSpace 是一个运行在 DeepSeek Harness（DSH）桌面客户端中的\textbf{分支式对话与文档版本化工作空间插件}，面向需要多轮迭代文档与方案的个人及小型团队。
+
+与 Assignment 2（中期设计）相比，本阶段我们对产品主线和架构做了大幅精简。中期版本以“对象画布 + 方案”为中心，维护对象、方案、Run 与自定义关系四类概念，要求用户先整理卡片用途、分类标签和手动连线，再关联对话执行。团队在实际回访中期原型时发现，前置整理开销过高，开展日常任务时并不愿意先维护关系图再提问。因此，HW3 将主入口调整为\textbf{以多轮对话分支为主线}，把领域模型精简为\textbf{对话分支（Branch）}与\textbf{文档（Document）}两类核心概念：每条对话分支与一条 DSH Session 保持 1:1 映射，支持从回复分叉、改写历史提问新建分支、对重点回复标星并在对话边缘快速跳轮；工作区中落盘的所有文件统一归为文档，系统在本地 \texttt{.tracespace/} 目录保存不可变历史快照与读写演进记录，不操作用户的 Git 仓库，切回旧分支时只切换只读快照视角而绝不静默覆盖硬盘。
+
+在实现与验证方面，团队先用两份可交互离线 HTML 原型（自由沙盒与自习室预约场景演练）检验概念裁剪与界面布局，再核查本机 DSH Desktop \texttt{0.3.0-rc.4} 宿主源码并完成真实插件的全面改造（共改动 45 个代码与测试文件，数据格式自动从 \texttt{schema 2} 备份升级至 \texttt{schema 3}）。当前原型已在本机 DSH Desktop \texttt{0.3.0-rc.4} 搭配真实模型 \texttt{DeepSeek-V4.1-Flash} 稳定运行，完整实现了三栏多标签与双栏分屏工作台、复用原生文件树、外部改盘检测与显式升版、三栏分支对比、原生蓝色 \texttt{@} 引用胶囊与后端静默展开、以及与界面共用命令服务的 \texttt{tracespace\_workspace} AI 工具，并录制了 2 分 58.6 秒的 1080P 实机演示视频。
+
+围绕最核心的设计假设，我们开展了交互模型、版本隔离与跨分支综合、以及 DSH 宿主插件集成三项概念验证（并配套 22 项自动化回归测试与可复现验证脚本）。验证证实双概念主流程顺畅成立，真实模型能够调用共享工具自动升版与标星，\texttt{@} 短标记胶囊使单条消息气泡字符数减少 74.9\%--81.0\%，AI 工具 \texttt{read} 精简返回体积减少 85.6\%--93.6\%，真实多轮对话尾部上下文追加保持 95\% 缓存命中率。同时，验证也暴露了当前原型的清晰边界：本地快照隔离无法拦截 AI 通过宿主原生读盘工具直接读取硬盘最新版，Windows Git 自动转换换行符会触发原始哈希误报；针对多文件代码并发的 Git Worktree 独立目录隔离、SQLite 存储迁移与多人协作已排入后续分阶段开发计划。
+
+% ======================== 第 2 章：精炼后的设计 ========================
+\section{精炼后的系统设计（Refined Design）}
+
+\subsection{自 HW2 起的整体演进方向}
+
+中期设计（HW2）虽然完整规划了对象复用、方案派生与团队协作，但在实际回访试用中暴露出三个现实问题：第一，对象用途、分类标签和手动语义连线需要用户频繁维护，在日常多轮探索中增加了明显的操作负担；第二，方案派生未与 DSH 底层会话分叉打通，导致对话脉络与文档版本脱节；第三，原计划直接用项目自身的 Git 仓库保存每次尝试的文本快照，会污染用户正常的 \texttt{git log}，且在非 Git 目录中无法使用。
+
+围绕以上问题，HW3 的精炼设计聚焦“降低日常使用门槛、保持数据模型简洁、尊重本地文件系统安全”，核心变化如图~\ref{fig:evolution} 所示。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig1_evolution.png}
+  \caption{HW2 中期基线到 HW3 精炼方案的核心演进对照}
+  \label{fig:evolution}
+\end{figure}
+
+\subsection{更新后的三视图架构}
+
+\subsubsection{逻辑架构}
+
+更新后的逻辑架构按四层组织（图~\ref{fig:logical}）：展示与交互层以三栏多标签工作台运行在 DSH 客户端内，复用宿主原生文件树、原生会话区和引用胶囊；共享业务与代理协作层由工作区命令服务、会话桥接（\texttt{session-bridge}）与 \texttt{tracespace\_workspace} 工具组成，确保用户界面操作和 AI 工具调用经过同一套版本号校验、路径检查与落盘逻辑；领域模型与本地存储层不依赖宿主对象，封装了双概念状态机、行级差异计算和本地快照原子存储；最底层对接 DSH 宿主运行能力与本地工作区硬盘文件。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig2_logical_arch.png}
+  \caption{TraceSpace 更新后的逻辑架构}
+  \label{fig:logical}
+\end{figure}
+
+\subsubsection{部署架构}
+
+当前原型部署在成员本机 Windows x64 的 DSH Desktop \texttt{0.3.0-rc.4} 中（图~\ref{fig:deploy}）。插件分为前端包（\texttt{lib/client.js}，运行于 Electron Renderer 进程）和宿主包（\texttt{lib/index.js}，运行于 Cordis 4.2 宿主进程），两者通过 \texttt{typert} 远程调用交换结构化命令。项目工作目录中仍只保留一份真实文件供 IDE、Typora 和 Git 正常访问，所有不可变历史快照、分支版本锁和演进链集中存放在同目录的 \texttt{.tracespace/workspace.json} 中；界面标签页、分屏比例和筛选偏好属于个人视图状态，按 \texttt{workspaceId} 分别保存在客户端 \texttt{localStorage}，不污染项目数据文件。模型请求与凭据完全由本机 DSH 管理并直连云端大模型 API。图中右侧虚线部分标明了后续生产化阶段的扩展位置：针对多文件代码并发的 Git Worktree 独立目录隔离，以及面向 2--4 人团队的共享服务。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig3_deploy_arch.png}
+  \caption{TraceSpace 更新后的部署架构与演进边界}
+  \label{fig:deploy}
+\end{figure}
+
+\subsubsection{技术架构与模块分工}
+
+技术栈沿用 TypeScript、React 19、Vite 7 与 Node.js 22，并引入 \texttt{diff} 库的 Myers 行级差异实现、\texttt{zod} 结构校验与纯 JS/Node 对齐的 SHA-256 哈希。核心源码按四层拆分（图~\ref{fig:tech}），如表~\ref{tab:tech-stack} 所示。针对 DSH 从 \texttt{0.2.2-rc.3} 自动升级至 \texttt{0.3.0-rc.4} 的实际情况，我们在宿主适配层采用窄接口声明与兼容 Cordis 4.2 的显式 \texttt{typertRemote} 绑定，在不强行升级外部开发依赖的前提下实现了全量实机兼容。在当前单文件 JSON 存储取舍下，我们在本地实测了 5 份约百行文档（各 3 版）扩展至 20 条分支的开销：\texttt{workspace.json} 体积为 269.7 KB，原子写盘中位耗时 6.49 ms，2000 行长文档行级 Diff 中位耗时 6.99 ms，能够满足单人及课程项目体量；当未来扩展至数十份长文档与数百版本时，再按第 5 章规划迁入 SQLite 与独立内容存储。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig4_tech_arch.png}
+  \caption{TraceSpace 技术架构与核心源码模块分层}
+  \label{fig:tech}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{核心技术选型与模块职责对照}
+  \label{tab:tech-stack}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{2.5cm}L{3.9cm}Y@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{技术层次} & \textbf{关键技术与文件} & \textbf{职责与选型理由} \\
+    \midrule
+    前端视图与插槽 & React 19、Vite、\texttt{OuterBranchCanvas}、\texttt{InnerBranchCanvas}、\texttt{chat-slots} & 承载外层分支拓扑、多开分支详情、左右双栏分屏及文档无框编辑；通过 DSH 公开插槽复用原生文件树、气泡胶囊与结构化输入框草稿，保持界面一致性。 \\
+    共享协议与状态 & \texttt{tracespace-ref.ts}、\texttt{project-api.ts}、\texttt{workspace-view-state.ts} & 统一定义 \texttt{tracespace://} 短标记编解码和 GUI/宿主命令契约；按工作区 ID 独立持久化本地标签与分屏布局，切换工作区时不相互干扰。 \\
+    领域模型与算法 & \texttt{domain.ts}、\texttt{diff.ts}、\texttt{project-upgrade.ts} & 纯函数式状态机管理 \texttt{Branch}（含 1:1 Session、版本锁、标星、跨分支引用）与 \texttt{Document}（不可变快照与读写演进链）；采用 Myers 算法处理大文档行级差异；支持旧版 \texttt{schema 1/2} 自动备份迁移。 \\
+    存储与宿主集成 & \texttt{project-store.ts}、\texttt{session-bridge.ts}、\texttt{workspace-tool.ts} & 通过写队列、乐观锁与 15 秒陈旧锁恢复保证原子落盘；监听 \texttt{agent/pre-step} 与 \texttt{tools/result} 实现上下文尾部追加和实发引用去重入库；向 AI 暴露受白名单约束的 \texttt{tracespace\_workspace} 工具。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{核心运行机制设计}
+
+\subsubsection{本地快照隔离与四条同步规则}
+
+为兼顾“文件真实落盘便于外部工具编辑”与“多条分支独立锁定不同版本互不干扰”，当前原型默认采用\textbf{本地快照隔离}机制（图~\ref{fig:sync}）：硬盘始终只保留一份真实工作文件，历史不可变快照独立存放在 \texttt{.tracespace/} 目录中，与用户 Git 仓库解耦。无论插件内编辑、AI 写盘还是外部编辑器修改，均遵守四条确定性规则，尤其守住两条安全底线：\textbf{切回旧分支绝不静默覆盖硬盘}，以及\textbf{任何显式覆盖硬盘的操作前必须先为未入版的磁盘内容保存一份兜底快照}。面向多文件代码并发修改的\textbf{Git Worktree 独立目录隔离}规划至后续阶段按需启用。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig5_snapshot_sync.png}
+  \caption{本地快照隔离与四条同步规则流转}
+  \label{fig:sync}
+\end{figure}
+
+\subsubsection{跨分支 \texttt{@} 引用：短标记胶囊与后端静默展开}
+
+初版实现中，前端直接将引用的完整文档或轮次内容以 XML 形式拼入用户消息，导致聊天记录被大段文本刷屏。精炼方案建立了前后端分离的引用链路（图~\ref{fig:atseq}）：前端通过 DSH 公开的 \texttt{inputActions.setDraft} 与 \texttt{ReferenceChip} 仅发送紧凑标记 \texttt{@[标题](tracespace://...)}；宿主 \texttt{session-bridge} 在 \texttt{agent/pre-step} 阶段提取标记、按首次出现顺序去重后，将对应快照或标星原文追加至 \texttt{systemPrompt.context} 尾部，同时把实发引用写入 \texttt{crossRefs}。这种设计既保持聊天气泡整洁、支持点击胶囊就地弹窗预览而不打断草稿，又避免修改系统提示前缀，维持了大模型高 KV-Cache 命中率。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig6_at_sequence.png}
+  \caption{\texttt{@} 跨分支引用“短标记胶囊 + 后端静默展开”交互时序}
+  \label{fig:atseq}
+\end{figure}
+
+\subsection{关键设计决策、依据与备选方案取舍}
+
+表~\ref{tab:decisions} 汇总了本阶段经过原型试错、源码核查和实机调试后定型的 11 项关键设计决策（完整推演见仓库 \texttt{HW3/docs/设计变更日志与关键决策.md}）。
+
+\begin{longtable}{@{}L{0.9cm}L{3.3cm}L{5.6cm}L{5.2cm}@{}}
+  \caption{HW3 关键设计决策、采用依据与放弃的备选方案}
+  \label{tab:decisions}\\
+  \toprule
+  \rowcolor{brandLight}\textbf{编号} & \textbf{设计决策} & \textbf{采用理由} & \textbf{放弃的备选方案及原因} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \rowcolor{brandLight}\textbf{编号} & \textbf{设计决策} & \textbf{采用理由} & \textbf{放弃的备选方案及原因} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  \textbf{D1} & 领域模型仅保留“对话分支 + 文档”两类核心概念 & 值得反复修订的内容落盘为文档，对话中的零星结论直接留在原轮次用\textbf{$\star$ 标星}标记并同步至分支详情和对比页，去掉手动维护关系图的负担。 & 保留中期 5 种卡片用途与手动连线（维护成本过高）；增加独立“AI 结论卡片”实体（在聊天与文档间多出一层转换与重复）。 \\
+  \textbf{D2} & 对话分支与 DSH Session 1:1 对应，统一 3 个分叉入口 & 直接复用宿主 \texttt{session.fork} 能力，状态模型清晰且易于与分支级 \texttt{docLocks} 一一绑定。 & 编辑历史提问时在原节点内维护消息树重试 \texttt{‹ 2/3 ›}（宿主无对应协议，回改中间轮次会使后续消息与写盘状态极难收敛）。 \\
+  \textbf{D3} & 默认采用本地快照隔离，代码并发留待 Git Worktree & \texttt{.tracespace/} 与用户 Git 完全解耦，兼容非 Git 目录；切旧分支不覆盘避免破坏外部未保存修改；明确轻量快照面向文档与方案、独立目录面向多文件代码并发。 & 直接用项目自身 Git 仓库存快照（污染 \texttt{git log}）；本期强制为所有分支建 Worktree（对纯文档探索过重，冲突合并界面超出周期）。 \\
+  \textbf{D4} & GUI 与 AI 工具共用同一命令服务，按风险分级授权 & 只读静默、轻整理自动执行且人可覆盖、文档写盘原子校验、结构性分叉由 AI 提议并经人确认，避免双入口状态分叉。 & 仅做手动界面、AI 只参与普通对话（分支增多后人工整理与跨分支回查成本依然偏高）。 \\
+  \textbf{D5} & 先做离线 HTML 交互原型验证，再改真实插件源码 & 用低成本网页沙盒和真实自习室案例提前暴露了概念冗余和导航断点，避免在 React/宿主桥接代码里反复推倒重写。 & 直接基于中期代码边改边想（前后端与宿主耦合度高，概念调整返工代价大）。 \\
+  \textbf{D6} & 多主题画布隔离采用根节点“主线筛选”，不新增画布实体 & 以无父节点的根节点作为自然边界提供复选筛选与一键“只看”，兼顾单主题专注与多主题并排对照，不增加数据实体。 & 新增独立 \texttt{Board} 实体（需配套新建、重命名、跨画布迁移及数据迁移，偏离精简模型）。 \\
+  \textbf{D7} & 优先复用宿主公开插槽，私有内部引擎自研并对齐视觉 & 公开插槽（原生文件树、引用芯片）稳定性高；实查源码确认 \texttt{dsh-client-ui-dockkit} 属非公开内部包且 \texttt{chat.aside} 单例槽已被占用，自研轻量分屏与内置导航条更稳妥。 & 强耦合内部 \texttt{dockkit}（宿主升级易失效）；全部组件自绘（文件图标与搜索体验难以和宿主一致）。 \\
+  \textbf{D8} & 视图偏好按 \texttt{workspaceId} 存本地，新建工作区保持 0 会话 & 标签、分屏比例属于客户端偏好，存入 \texttt{localStorage} 不污染 \texttt{.tracespace/workspace.json}；延迟建会话避免在 DSH 留下大量空白对话。 & 将标签页状态写入业务 JSON（切标签会频繁递增 \texttt{revision}）；新建工作区立即静默建空会话。 \\
+  \textbf{D9} & \texttt{@} 引用采用“短标记胶囊 + 后端静默展开”与精简菜单 & 气泡简洁不刷屏、支持点击就地预览，尾部去重注入不破坏缓存前缀；菜单去重单版未改文件，突出 TraceSpace 增量价值。 & 前端展开大段 XML 再靠 CSS 折叠（仍污染消息历史与原生会话页）；劫持屏蔽宿主原生 \texttt{@} 源（影响原生聊天体验）。 \\
+  \textbf{D10} & 画布分叉树常驻、引用边焦点高亮，仅实发消息记引用 & 分叉实线保持清晰拓扑，引用虚线改外凸弧线并在选中/悬停时高亮，防止多节点交叉遮挡；以实发消息为唯一事实源，避免删草稿残留无效边。 & 未选中时完全隐藏引用虚线（失去全局引用感知）；在前端监听草稿变动反向删除（重载场景不可靠）。 \\
+  \textbf{D11} & 界面改称“分支详情”，精简 \texttt{read} 返回与命令白名单 & “分支详情”比内部词“内层”更直观；点击胶囊改就地弹窗预览不打断草稿；\texttt{read} 仅返轻量总览避免撑爆模型上下文，白名单禁止 AI 删除分支。 & 改称“引用文档”（语义过窄，漏掉概要和标星）；在设置页开发全套权限开关（低频且徒增前后端同步复杂度）。 \\
+\end{longtable}
+
+\subsection{自 HW2 起的正式变更日志}
+
+表~\ref{tab:changelog} 按时间顺序梳理了自 2026 年 11 月 17 日中期报告提交后至 12 月 26 日的 19 项实质变更（\texttt{CL-01}--\texttt{CL-19}），涵盖设计收敛、全量改造与多轮实机排错。
+
+\begin{longtable}{@{}L{1.15cm}L{1.55cm}L{2.8cm}L{4.5cm}L{4.6cm}@{}}
+  \caption{自 Assignment 2 以来的设计变更日志（CL-01 至 CL-19）}
+  \label{tab:changelog}\\
+  \toprule
+  \rowcolor{brandLight}\textbf{编号} & \textbf{日期} & \textbf{变更维度} & \textbf{原基线 / 暴露问题} & \textbf{精炼与修复结果} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \rowcolor{brandLight}\textbf{编号} & \textbf{日期} & \textbf{变更维度} & \textbf{原基线 / 暴露问题} & \textbf{精炼与修复结果} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  CL-01 & 12-21/22 & 产品主入口 & 先组织对象画布再对话，日常使用门槛高 & 调整为以多轮对话分支为主入口，画布管理分支拓扑与文档演进。 \\
+  CL-02 & 12-22 & 核心领域概念 & 维护四类概念及手工角色、分类与语义连线 & 收敛为对话分支与文档两类核心概念，由系统自动记录读写演进链。 \\
+  CL-03 & 12-22 & 界面布局导航 & 4 栏结构，左侧含 2 项占位导航页 & 改为 3 栏 + 多标签工作台（窄图标侧栏、多标签中栏、原生对话栏）。 \\
+  CL-04 & 12-22 & 重点沉淀与跳轮 & 无长对话跳轮，初稿拟设独立“AI 结论卡片” & 取消中间卡片实体，改用右侧边缘轮次导航条与\textbf{$\star$ 标星}短标题联动。 \\
+  CL-05 & 12-23 & 分支映射模型 & 方案派生未连会话；初稿拟支持原地重试树 & 确定分支与 DSH Session 1:1 映射，统一 3 个分叉入口，放弃原地消息树。 \\
+  CL-06 & 12-23 & 文件版本策略 & 计划直接用项目 Git 存文本历史与独立副本 & 采用本地快照隔离（\texttt{.tracespace/}），切旧分支不覆盘；Worktree 留待后续。 \\
+  CL-07 & 12-23 & 宿主接口核实 & 文档停留在 DSH \texttt{0.2.2-rc.3} & 实查本机 \texttt{0.3.0-rc.4} 源码，确认 11 项接口及分叉/插槽/触发源可用。 \\
+  CL-08 & 12-23 & 范围控制 & 评审中提出新增“上下文预算与检索审计” & 经评估偏离核心问题，明确裁除不纳入本期范围。 \\
+  CL-09 & 12-25 & 文件树与清理 & 自绘文件树，挂载后缺少按分支清理入口 & 改用宿主原生 \texttt{sidebar.files.tree} 叠版本角标；全面接入“移出当前分支”。 \\
+  CL-10 & 12-25 & 导航槽与页隔离 & \texttt{chat.aside} 已被占用；切原生页漏无样式按钮 & 在 \texttt{SessionSeat} 内用 \texttt{useChat} 自绘导航条；切至原生页自动隐藏插件按钮。 \\
+  CL-11 & 12-25 & 多主题筛选 & 多条主线平铺于同一画布难以聚焦 & 根节点加“主线”徽章与色带，新增复选“主线筛选”与新建主线视图选择。 \\
+  CL-12 & 12-25 & 多开与分屏 & 单画布原位切换，不支持并排对照 & 固定“探索画布”，分支详情改为多开标签，新增左右双栏分屏与原生胶囊顶栏。 \\
+  CL-13 & 12-25 & 并发写与风格 & 按钮用彩色 emoji 割裂；\texttt{pre-step} 空转致 AI 冲突 & 改用单色线性 SVG 按钮；\texttt{recordTurn} 无变化跳过写盘，AI 工具原子取最新版本。 \\
+  CL-14 & 12-25 & 多工作区隔离 & 切工作区残留旧标签报错；新增需回宿主侧栏 & 按 \texttt{workspaceId} 独立持久化视图状态，顶栏直连原生目录选择器，支持 0 会话冷启动。 \\
+  CL-15 & 12-25 & \texttt{@} 引用分层 & 前端展开 XML 致气泡刷屏，\texttt{@} 菜单杂乱 & 改用短标记原生胶囊 + 后端 \texttt{pre-step} 静默去重注入，精简菜单并支持二级钻取。 \\
+  CL-16 & 12-25 & 画布连线与回退 & 连线穿卡、草稿预写留无效边、跳分支缺返回 & 改为智能锚点与外凸弧线焦点高亮、一键整理布局、仅实发记引用及顶栏返回栈。 \\
+  CL-17 & 12-25 & 审计与安全加固 & 多 Step 丢 \texttt{@}、\texttt{read} 吐全文、缺命令白名单 & 统一“分支详情”、胶囊就地预览、精简 \texttt{read}、加命令白名单、换 Myers Diff 与串行写盘。 \\
+  CL-18 & 12-25 & 冷启动 QA 修复 & 改写分叉 \texttt{[object Object]}、子分支丢快照、闪空 & 兼容对象型 \texttt{location.turn}、子分支继承父快照、稳态记忆引导会话、15s 陈旧锁恢复。 \\
+  CL-19 & 12-25 & 长文档与按钮胶囊 & 长文档 Diff 裁切、固定编辑框、按钮插裸链接 & 改为无框自适应编辑且说明置顶、补 \texttt{flex: none}、独立固定标签槽、接入 \texttt{setDraft} 原生胶囊。 \\
+\end{longtable}
+
+% ======================== 第 3 章：系统原型与 PoC 实现 ========================
+\section{系统原型与 PoC 实现（Prototype and PoC）}
+
+\subsection{代码仓库、运行方式与演示材料}
+
+\begin{summarybox}[仓库与运行快速指引]
+  \begin{itemize}
+    \item \textbf{GitHub 仓库}：\url{https://github.com/lbyy718/tongjiSE_SAD_27F}（稳定分支 \texttt{main}，提交 \href{https://github.com/lbyy718/tongjiSE_SAD_27F/tree/06c53622c3d6ef2abcbf9c4cf8fea220898b7df0}{\texttt{06c5362}}；插件源码位于 \texttt{code/}，离线 HTML 原型位于 \texttt{code/docs/tracespace-app-demo.html} 与 \texttt{code/docs/tracespace-scenario-demo.html}）。
+    \item \textbf{本地构建与自动化校验}（需 Node.js $\ge 22.12.0$）：
+      \begin{verbatim}
+cd code && npm install
+npm run build   # 执行 tsc 类型检查、Vite 前端构建与插件打包
+npm test        # 运行全部 22 项自动化回归测试
+node scripts/poc-eval.mjs  # 复现演示工作区核验与上下文压缩测量
+      \end{verbatim}
+    \item \textbf{加载进 DSH Desktop}：在 DSH Desktop（已验证 \texttt{0.3.0-rc.4}）的“插件 $\rightarrow$ 添加插件”中填入仓库 \texttt{code/} 的本地绝对路径并启用；本地无 DSH 环境时可直接用浏览器打开两份离线 HTML 原型体验交互，或观看实机演示视频 \texttt{HW3/演示视频/output/}\allowbreak\texttt{TraceSpace\_HW3\_演示视频.mp4}（1920$\times$1080，30fps，2 分 58.6 秒）。
+  \end{itemize}
+\end{summarybox}
+
+\subsection{实机运行界面展示}
+
+以下五张截图均提取自本机 DSH Desktop \texttt{0.3.0-rc.4} 配合真实模型 \texttt{DeepSeek-V4.1-Flash} 在独立工作区（\texttt{HW3/演示视频/demo\_workspace/}）运行时的原始 1080P 画面，展示 TraceSpace 的三栏布局与核心功能。
+
+\begin{figure}[H]
+  \centering
+  \fcolorbox{lineGray}{white}{\includegraphics[width=0.95\linewidth]{figures/ui_outer_canvas.png}}
+  \caption{三栏多标签工作台与「探索画布」全景：左侧复用 DSH 原生文件树并叠加版本角标；中栏展示分叉继承实线、跨分支 \texttt{@} 引用虚线及“探索中 / 已采纳”状态徽章；右侧嵌入原生对话区与底部操作栏。}
+  \label{fig:ui-outer}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \fcolorbox{lineGray}{white}{\includegraphics[width=0.95\linewidth]{figures/ui_branch_detail.png}}
+  \caption{多开「分支详情」标签页：顶部为分支进展概要，中区按“参考与跨分支引用 $\rightarrow$ 本分支原地迭代 $\rightarrow$ 新建产出”三列自动呈现文档流转，下方集中展示本分支\textbf{$\star$ 标星}重点轮次；右侧可见 AI 调用 \texttt{tracespace\_workspace} 自动落盘升版、标星并更新摘要的完整记录。}
+  \label{fig:ui-detail}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \fcolorbox{lineGray}{white}{\includegraphics[width=0.95\linewidth]{figures/ui_l1_diff.png}}
+  \caption{本地快照版本锁隔离与行级差异视图：切回原分支 A 后，顶栏明确提示“分支锁 v1（磁盘最新 v3），切回分支不会静默覆盖硬盘”，下方展示自动演进链与 \texttt{v3 $\rightarrow$ v1} 的逐行增删对比，并提供显式“恢复 v1 到硬盘”按钮。}
+  \label{fig:ui-diff}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.95\linewidth}
+    \centering
+    \fcolorbox{lineGray}{white}{\includegraphics[width=\linewidth]{figures/ui_branch_compare.png}}
+    \caption{三栏分支对比页：上方矩阵高亮两分支锁定的版本差异并支持一键 Diff，中区并排对照双方标星结论，下方列出各自产出文档差异。}
+    \label{fig:ui-compare}
+  \end{subfigure}
+  \vspace{6pt}
+  \begin{subfigure}[b]{0.95\linewidth}
+    \centering
+    \fcolorbox{lineGray}{white}{\includegraphics[width=\linewidth]{figures/ui_at_preview.png}}
+    \caption{点击已发气泡或输入框中的原生蓝色 \texttt{@} 胶囊，居中弹出就地预览窗核对原提问与回答摘要，保留当前对话草稿并支持按需跳转。}
+    \label{fig:ui-preview}
+  \end{subfigure}
+  \caption{跨分支对比与 \texttt{@} 引用就地预览实机界面}
+  \label{fig:ui-compare-preview}
+\end{figure}
+
+\subsection{实现覆盖范围与未覆盖范围}
+
+\begin{table}[H]
+  \centering
+  \caption{HW3 当前插件原型的实现覆盖范围与明确未覆盖项}
+  \label{tab:scope}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{2.8cm}YY@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{功能维度} & \textbf{本期已实现并实机验证} & \textbf{本期未覆盖（列入后续生产化）} \\
+    \midrule
+    对话分支与画布 & 分支与 Session 1:1 绑定；3 个分叉入口；外层画布智能锚点、外凸弧线引用、主线复选筛选与一键整理布局；多开分支详情与左右双栏分屏；跨分支全局检索。 & 分支级别的正式合并（Merge）向导；大规模画布（百级节点以上）的虚拟化渲染与分组折叠。 \\
+    文档版本与隔离 & 本地快照库与演进链；外部改盘 \texttt{sha256} 检测与显式升版；旧分支锁版不覆盘与恢复前兜底快照；无框自适应编辑与行级 Diff；\texttt{schema 1/2 $\rightarrow$ 3} 备份迁移。 & Git Worktree 独立目录隔离与代码级三方合并；跨平台 CRLF/LF 行尾规范化哈希选项；二进制大文件追踪。 \\
+    跨分支引用与 AI 工具 & 短标记原生蓝色胶囊（菜单与按钮统一接入 \texttt{setDraft}）；后端 \texttt{pre-step} 去重尾部注入；就地弹窗预览；\texttt{tracespace\_workspace} 完整读写检索整理工具及命令白名单。 & 阻止 AI 调用宿主自带读盘工具绕过旧分支快照锁的沙箱拦截机制；细粒度按动作自定义权限开关界面。 \\
+    数据持久化与协作 & 本地 \texttt{.tracespace/workspace.json} 串行写盘、乐观锁与 15 秒陈旧锁恢复；按 \texttt{workspaceId} 隔离客户端视图状态与顶栏新增工作区。 & SQLite 元数据 + 分离正文/Git 内容存储迁移；多人异步分享、评论、审核发布与远端同步服务（PocketBase）。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ======================== 第 4 章：概念验证（PoC）评估 ========================
+\section{概念验证（PoC）评估（PoC Evaluation）}
+
+本阶段的概念验证直接围绕 TraceSpace 最关键的三个核心假设展开：一是精简后的双概念交互模型能否跑通完整的多分支探索流程；二是本地快照隔离、AI 共享工具与跨分支 \texttt{@} 综合在真实大模型下是否可靠、相比旧方案的上下文收益与边界在哪；三是以 DSH 插件复用宿主原生能力的技术路线在宿主升级后是否可维护。
+
+\subsection{核心概念验证总览}
+
+\begin{table}[H]
+  \centering
+  \caption{TraceSpace 三项核心概念验证的假设、方法、结果与方案影响}
+  \label{tab:poc-overview}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{1.5cm}L{3.5cm}L{3.5cm}L{3.5cm}Y@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{编号} & \textbf{核心设计假设} & \textbf{验证方式} & \textbf{验证结果与发现} & \textbf{对最终方案的影响} \\
+    \midrule
+    \textbf{PoC-1} & 把中期多对象画布精简为“对话分支 + 文档”后，主流程能否顺畅覆盖探索、对比与综合？ & 两份离线可交互 HTML 原型走查 + 真实 DSH 独立工作区（自习室需求）端到端全流程运行。 & 实体由 4 类减至 2 类后仍覆盖完整工作流；实操暴露“AI 结论卡片”冗余、导航断点与原地重试过重。 & 定型双概念模型、\textbf{$\star$ 标星}边缘导航与 1:1 分支模型，砍掉旧导航与中间实体。 \\
+    \textbf{PoC-2} & 本地快照隔离 + AI 工具协作 + 跨分支 \texttt{@} 综合在真实模型下能否可靠运行且不撑爆上下文？ & DSH \texttt{0.3.0-rc.4} + \texttt{DeepSeek-V4.1-Flash} 真机多轮运行 + 演示工作区与引用压缩对照实测。 & 旧分支锁版零覆盘、AI 自动落盘标星跑通；\texttt{@} 气泡减 74.9\%--81.0\%，\texttt{read} 减 85.6\%--93.6\%，缓存命中 95\%；暴露原生读盘绕锁与 Git CRLF 误报。 & 确立前后端分离引用协议与命令白名单；明确本地快照仅面向文档/方案，代码并发留待 Worktree，并将行尾规范化列入阶段 P1。 \\
+    \textbf{PoC-3} & 作为 DSH 插件复用原生文件树、分叉与草稿接口，在宿主升级后是否稳定可维护？ & 核查本机 DSH \texttt{0.3.0-rc.4} 源码 + 插件热重载实测 + 新建独立工作区冷启动与长文档走查。 & 公开插槽复用成功并减少重复开发；暴露模拟单测漏过的 4 类宿主运行时契约差异（插槽占用、\texttt{facets}、\texttt{inject}、对象型 \texttt{turn}）。 & 确立“公开插槽优先、私有引擎自研、独立冷启动真机复验”的集成规范，并补全 22 项回归断言。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{PoC-1：核心交互模型与概念减法验证}
+
+HW2 到 HW3 最大的设计转向是将入口从“先建对象卡片、再填角色与连线”改为“以多轮对话分支为主线”。为避免直接在插件源码中反复重写，我们先用两份离线可交互网页原型（自由沙盒与 8 步自习室预约场景）走查完整任务流，随后在真实 DSH 插件的独立工作区 \texttt{demo\_workspace}（含“方案A\_自由抢座”与“方案B\_排队候补”）跑通从初版生成、改写并分支、外部修改需求并升版、三栏对比到跨分支引用综合生成 \texttt{最终方案.md} 的全部 9 幕操作。
+
+验证确认：仅保留“对话分支（含标星轮次）”与“文档”两类核心概念，配合系统自动生成的读写演进链，就足以承载多路线探索、版本对照和结论汇总，无需用户手工维护卡片分类或关系连线。更重要的是，原型试操直接暴露了三处多余或断裂设计——初稿保留的“AI 结论卡片”在聊天与文档间多出一道转换步骤、外层画布缺少进入分支详情的直观入口、历史提问原地消息树重试（\texttt{‹ 2/3 ›}）在多轮写盘后状态难以收敛——团队据此全部做了减法与定型，同时验证了旧版 \texttt{schema 2} 工作区可自动备份至 \texttt{workspace.before-v3.json} 并无损升级至 \texttt{schema 3}（实测耗时 4.78 ms）。
+
+\subsection{PoC-2：本地快照隔离、AI 工具协作与跨分支 \texttt{@} 综合实测}
+
+这是验证 TraceSpace 核心业务价值的关键实验。我们在本机 DSH Desktop \texttt{0.3.0-rc.4} 搭配真实模型 \texttt{DeepSeek-V4.1-Flash} 进行了多分支实机运行（单分支最长实测 8 轮 39 步、累计 3M Tokens），并用可复现脚本 \path{code/scripts/poc-eval.mjs} 核验真实演示工作区状态与上下文开销，结果如下：
+
+\begin{itemize}
+  \item \textbf{旧分支隔离与外部改盘保护成立}：在真实演示工作区与临时目录实测中，分支 B 将文档升至新版本后，切回分支 A 仍严格锁定 \texttt{v1} 快照且对硬盘零写入（文件修改时间与哈希不变）；外部编辑器连续修改硬盘 10 次均被全部检出；在未保存外部改动的情况下执行“恢复 \texttt{v1} 到硬盘”，系统先自动将未保存内容存为 \texttt{originKind = backup} 快照再覆写硬盘，零数据丢失；AI 越界路径与 \texttt{branch.delete} 均被白名单拦截。
+  \item \textbf{跨分支 \texttt{@} 胶囊与工具 \texttt{read} 显著降低上下文负担}：图~\ref{fig:poc-context} 给出了实测数据。引用 1、3、5 个目标时，短标记胶囊相比旧版前端内联 XML 使单条用户消息字符数减少 74.9\%--81.0\%（402/1291/2010 $\rightarrow$ 101/245/399）；4 轮对话重复引用 3 个目标（8 次提及）经后端按首次顺序去重后节省 60.3\% 注入字符；AI 工具 \texttt{read} 改为仅返回结构总览后，在演示工作区和 10 分支工作区分别缩减 85.6\%（13764 $\rightarrow$ 1986）和 93.6\%（101661 $\rightarrow$ 6501）。实机多轮运行显示，后端尾部追加注入保持了 95\% 的 KV-Cache 命中率。
+  \item \textbf{真实运行暴露出的两项关键边界}：第一，本地快照隔离能保证插件界面和注入给模型的上下文严格读取旧版 \texttt{v1}，但如果模型在旧分支里绕过注入上下文、直接调用 DSH 自带的磁盘文件工具读硬盘，读到的仍是硬盘上的最新版——这一实测结果直接界定了本地快照隔离仅适用于文档与方案级探索，多文件代码并发必须引入 Git Worktree 独立目录；第二，脚本逐字节核对 Git 检出的 \texttt{demo\_workspace} 三份文档时，发现 Windows Git 默认 \texttt{core.autocrlf=true} 将换行符转为 CRLF 导致原始 SHA-256 误报“磁盘已变更”（统一 LF 换行符后三份文件与最新快照 100\% 一致），这一真实边界已列入阶段 P1 修复。
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+    \input{diagrams/fig_poc_context.tex}
+  \end{adjustbox}
+  \caption{PoC-2 上下文体积实测对比：（a）用户消息气泡体积缩减；（b）多轮去重与 \texttt{read} 精简总览的字符减少比例}
+  \label{fig:poc-context}
+\end{figure}
+
+\subsection{PoC-3：DSH 桌面插件宿主集成路线验证}
+
+TraceSpace 从 HW2 起选择了“寄生在 DSH 桌面宿主中复用原生能力”的路线。本阶段本机 DSH Desktop 从 \texttt{0.2.2-rc.3} 自动升级至 \texttt{0.3.0-rc.4}，恰好构成了对这条技术路线的真实考验。
+
+通过直查本机 \texttt{app.asar} 源码、全量改造后热重载以及在全新干净工作区进行冷启动和长文档端到端试用，我们验证了宿主公开插槽（原生文件树 \texttt{sidebar.files.tree}、会话分叉 \texttt{session.fork}、引用气泡 \texttt{ReferenceChip} 与结构化草稿 \texttt{inputActions.setDraft}）均可稳定接入，大幅省去了重写聊天区、文件管理器与模型审批的工作量。但同时也暴露出这条路线的真实代价：模拟单元测试全部通过时，真机加载先后暴露了 \texttt{conversation.chat.aside} 单例槽已被占用、Cordis 4.2 \texttt{bindTypertRemote} 报错 404、\texttt{sessions.retain} 漏传 \texttt{facets} 致对话空白、\texttt{inject} 对象语法致插件消失，以及 \texttt{location.turn} 对象形态变化导致改写分叉异常等问题。由此我们确立了明确的宿主集成边界：\textbf{只复用宿主公开稳定插槽，不强耦合 \texttt{dockkit} 等非公开内部包，且每次改造必须通过独立工作区真机热重载复验并补齐回归断言}（当前全部 22 项回归测试 \texttt{npm test} 通过，总耗时 697.7 ms）。
+
+\begin{warnbox}[评估边界说明]
+  上述三项 PoC 证实了精简双概念交互模型、本地快照隔离与跨分支综合能力、以及 DSH 桌面插件宿主集成的可行性，并定位了原生读盘绕锁与跨平台换行符两项真实边界。本期验证聚焦于架构与核心功能机制，尚未开展面向外部用户的长期使用或回查效率对照评估，因此本报告结论严格限定于机制可靠性、上下文开销优化与宿主集成可行性。
+\end{warnbox}
+
+% ======================== 第 5 章：迈向生产系统的进展 ========================
+\section{迈向生产系统的进展（Progress toward the Production System）}
+
+当前原型已经从 HW2 的早期对象卡片实验品演进为可在本机 DSH Desktop 日常加载使用的单人文档/方案工作空间，但距离支持多文件代码并发与小团队异步协作的生产系统，仍有清晰的能力差距。图~\ref{fig:roadmap} 与表~\ref{tab:prod-plan} 给出了已完成状态与后续分阶段推进计划。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/fig7_roadmap.png}
+  \caption{TraceSpace 从中期基线迈向生产系统的四阶段演进路线}
+  \label{fig:roadmap}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{生产化进展对照与分阶段后续开发计划}
+  \label{tab:prod-plan}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{2.1cm}L{3.4cm}L{4.7cm}Y@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{阶段} & \textbf{核心工作项} & \textbf{解决的实际缺口} & \textbf{验收标准与预期周期} \\
+    \midrule
+    \textbf{已完成（HW3）} & 双概念三栏分屏插件、本地快照隔离、\texttt{@} 原生胶囊、AI 工具集与 22 项测试 & 打通个人多轮文档/方案探索、回查旧版、外部改盘检测与分支对比的完整工作流。 & 已在本机 DSH \texttt{0.3.0-rc.4} 实机验收并合入 \texttt{main}。 \\
+    \textbf{阶段 P1（近期优先，约 2--3 周）} & 1. 快照哈希行尾规范化\newline 2. 升级依赖至 \texttt{0.3.x}\newline 3. 接入 Git Worktree 隔离 & 消除 Windows Git CRLF 误报；跟进宿主正式版 API；让多文件代码修改分支拥有独立物理目录与构建环境。 & 跨平台检出 0 误报；单工作区可按分支启用独立 Worktree 目录且互不覆盖编译产物。 \\
+    \textbf{阶段 P2（生产化，约 4--6 周）} & 1. SQLite + 独立内容存储\newline 2. 分支三方合并视图\newline 3. 轻量团队共享服务\newline 4. 审核发布与备份机制 & 突破单文件 JSON 在大项目中的体积与并发上限；支持把探索分支改动结构化合回主线；实现 2--4 人团队的分支分享、评论与基线发布。 & 100 分支/500 文档版本下读写延迟低于 15 ms；支持双成员并发发布冲突检测与失败回滚。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ======================== 第 6 章：智能体开发反思 ========================
+\section{智能体开发反思（Agentic Development Reflection）}
+
+\subsection{协作方式与短周期迭代实践}
+
+HW3 全阶段广泛使用了大语言模型与代码智能体（ChatGPT 与 Antigravity 中的 Gemini Neon High），并配合本机 DSH Desktop 与真实模型 \texttt{DeepSeek-V4.1-Flash} 进行联调验证。实践中，团队逐步确立了固定的短周期协作方式：\textbf{由人工确定产品方向、范围边界与验收条件 $\rightarrow$ 智能体生成可交互原型或代码修改 $\rightarrow$ 通过构建、回归测试与真实宿主环境实操挑错 $\rightarrow$ 必要时直接核查 DSH 宿主源码定位根因并补充回归断言}。我们始终保留人工对架构裁剪和范围收口的最终决定权，不让模型自行决定新增概念或扩展范围。
+
+\subsection{关键迭代中的人工复核与纠偏案例}
+
+整个 HW3 历经 11 轮迭代（迭代 0 至迭代 10，完整实录见 \texttt{HW3/docs/智能体开发反思.md}），其中四次典型纠偏最能反映智能体辅助开发的真实规律：
+
+\begin{enumerate}
+  \item \textbf{概念与范围裁剪（迭代 0--2）}：模型在讨论与架构评审中先后保留了“AI 结论卡片”中间实体，并主动建议增加“上下文预算与静默检索审计”模块；首版生成的演示网页也退化为单向翻页且采用自指案例。团队通过直接点击离线 HTML 原型并对照日常使用习惯，连续做减法，砍掉中间卡片、审计模块和节点内原地重试消息树，同时将界面里的“未入版 / 检出”等偏工程术语改为直白中文。
+  \item \textbf{模拟单测全绿掩盖真实宿主契约差异（迭代 3）}：全量改造 45 个文件后，\texttt{tsc}、\texttt{vite} 与 17 项单元测试全部通过，但加载进真实 DSH Desktop \texttt{0.3.0-rc.4} 后陆续暴露四类运行问题——\texttt{conversation.chat.aside} 单例槽已被内置插件占用、\texttt{bindTypertRemote} 在 Cordis 4.2 报错导致后端接口 404、\texttt{sessions.retain} 漏传 \texttt{facets: \{ conversation: true \}} 致对话记录空白，以及轮次列表属性实为 \texttt{navigation.items()}。逐一读取本机 \texttt{app.asar} 源码后全部定位修复。
+  \item \textbf{真实模型调用暴露并发版本号冲突（迭代 3）}：实测要求 \texttt{DeepSeek-V4.1-Flash} 解除无关文件挂载时，模型连续 4 次命中“工作空间已变化”失败。排查发现 \texttt{agent/pre-step} 每步都会无条件递增 \texttt{revision}，导致模型传入的旧版本号失效。据此改为 \texttt{recordTurn} 内容无变化时跳过写盘，并为 AI 增加服务端原子取最新版本的专用动作。
+  \item \textbf{热重载回归与独立长文档冷启动测试（迭代 7--9）}：一次修改插件依赖时，智能体凭经验将客户端 \texttt{inject} 从数组改为对象语法，虽然编译与 21 项单元测试全绿，但真机重载后因 Cordis 4 把对象键名当作服务名等待，导致插件入口直接消失；热重载第一时间发现后核查 \texttt{cordis} 源码修复，并补充了 \texttt{Array.isArray(plugin.inject)} 回归断言。随后的独立干净工作区冷启动与长文档实测又集中抓出了 \texttt{location.turn} 对象型漂移（导致改写分支标题显示 \texttt{\#[object Object]}）、子分支未继承父 \texttt{turnSnapshots}、长文档 Diff 底部裁切以及按钮插入裸链接易拆断等问题。
+\end{enumerate}
+
+\subsection{问题发现来源分析}
+
+统计 HW3 迭代 0--10 中实际定位并修正的 21 项关键设计或工程问题，按发现阶段归类如图~\ref{fig:defects} 所示。超过六成（13/21）的问题是在真实 DSH Desktop 热重载、独立工作区长文档试用与真实模型多轮调用中暴露的，而离线交互原型在编码前提前拦截了 5 项方向与概念层面的返工，静态类型检查与模拟单元测试主要起到防回归守卫作用（3 项）。这说明\textbf{对于高度依赖宿主运行时契约与外部模型交互的插件系统，模拟测试不能替代真实环境与真实模型的端到端验证}。
+
+\begin{figure}[H]
+  \centering
+  \begin{adjustbox}{max width=\linewidth}
+    \input{diagrams/fig_defect_sources.tex}
+  \end{adjustbox}
+  \caption{HW3 迭代 0--10 定位并修正的 21 项关键问题发现来源分布}
+  \label{fig:defects}
+\end{figure}
+
+\subsection{有效做法与低效做法总结}
+
+\begin{itemize}
+  \item \textbf{有效做法}：（1）先做离线可操作原型验证概念，再动插件源码，避免大面积返工；（2）遇到宿主行为疑问时直接核查本机 \texttt{app.asar} 与依赖包源码，而不是依赖模型记忆猜测接口；（3）人工主动限制范围做减法，抵消模型倾向叠加复杂度的习惯；（4）每次大改动后在新建的干净独立工作区用长文档和真实模型走查全链路，及时将真机抓出的缺陷沉淀为单元测试断言。
+  \item \textbf{低效做法}：（1）仅给抽象目标让模型直接做演示页，容易产出脱离真实场景的翻页样例；（2）一次性修改数十个文件后仅以模拟单测通过作为完成依据，容易在后期联调中集中暴露宿主兼容问题。
+\end{itemize}
+
+\subsection{Harness 工程实践体会}
+
+本阶段从研发流程与产品架构两个层面实践了 Harness 工程：
+\begin{itemize}
+  \item \textbf{研发过程的跨会话上下文管理}：团队在课程层、仓库根与 \texttt{HW3/} 三层维护静态档案（\texttt{memory.md}）、当前快照（\texttt{progress.md}）与完成日志（\texttt{completed\_tasks\_log.md}），配合仓库共享约定 \texttt{AGENTS.md}。在跨工具切换以及长会话发生上下文自动压缩后，新会话能沿固定入口准确接续基线与宿主结论；但上下文文件本身需要随决策同步清理，否则过期表述（如早期残留的“AI 结论卡片”）会误导后续生成。
+  \item \textbf{产品自身的运行时约束设计}：TraceSpace 插件通过命令白名单限制 AI 高风险写操作，在本地快照隔离模式下通过乐观锁、写队列和覆盘前自动备份兜底保护本地文件，同时利用 DSH 尾部上下文追加维持高缓存命中率，实质上是在为工作区智能体建立确定性的操作边界与可追溯状态。
+\end{itemize}
+
+% ======================== 第 7 章：未决问题与风险 ========================
+\section{未决问题与风险（Open Issues and Risks）}
+
+表~\ref{tab:risks} 汇总了当前原型尚未解决的 6 项主要问题与潜在风险，及其影响范围与对应缓解措施。
+
+\begin{table}[H]
+  \centering
+  \caption{当前原型未决问题、风险与缓解计划}
+  \label{tab:risks}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{0.9cm}L{3.1cm}L{5.2cm}Y@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{编号} & \textbf{问题或风险} & \textbf{触发条件与影响} & \textbf{当前处理与缓解措施} \\
+    \midrule
+    \textbf{R1} & 原生读盘工具绕过旧分支快照锁 & 在锁 \texttt{v1} 的旧分支中，若 AI 调用宿主自带的磁盘读取工具直接读工作区文件，读到的是硬盘最新的 \texttt{v2} 而非 \texttt{v1}。 & 现阶段通过 \texttt{branchContext} 主动内联锁定旧版快照提示模型，并明确本地快照面向文档探索；阶段 P1 接入 Git Worktree 从物理目录层解决。 \\
+    \textbf{R2} & Windows Git 行尾转换触发哈希误报 & 实测发现，Git \texttt{autocrlf} 将文件转为 CRLF 后，与快照内 LF 字节不同导致误判“磁盘已变更”。 & 已定位根因；阶段 P1 在 \texttt{project-store.ts} 增加行尾规范化比对选项，并在仓库配置 \texttt{.gitattributes} 统一文本换行符。 \\
+    \textbf{R3} & 宿主版本升级导致接口漂移 & 开发依赖仍锁 \texttt{0.2.2-rc.3}，本机宿主已升至 \texttt{0.3.0-rc.4}；非公开细节变动可能引发插件加载失败。 & 已全部改用公开插槽并补充 \texttt{inject} 形态回归断言；阶段 P1 待宿主发布稳定版后同步升级依赖包与类型定义。 \\
+    \textbf{R4} & 单文件 JSON 的大项目扩展瓶颈 & 20 分支/15 版本下文件已达 269.7 KB；长期积累数百版大文档后整文件序列化延迟将明显上升。 & 当前满足个人及课程项目体量；阶段 P2 迁移至 SQLite 存元数据 + 独立内容块/Git 存正文快照。 \\
+    \textbf{R5} & 长期真实使用与多人可用性待验证 & 当前已完成机制、宿主集成与上下文压缩实测，尚未收集多组外部用户在长期复杂项目中的操作反馈。 & 报告中严格限定结论边界；后续在阶段 P1/P2 稳定后结合真实课程或研发项目收集使用反馈。 \\
+    \textbf{R6} & 多人并发编辑与分享缺失 & 当前数据存放在成员本机目录，暂不支持多人实时或异步审核发布与冲突合并。 & 明确当前版本为单人桌面原型；阶段 P2 按 HW2 协作设计接入轻量共享服务与三方合并流程。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ======================== 第 8 章：AI 工具评价 ========================
+\section{AI 工具评价与使用说明（AI Tools Reflection）}
+
+\subsection{工具分工与横向对比}
+
+本阶段团队综合使用了四类 AI 工具或模型，各自承担明确职责，如表~\ref{tab:ai-tools} 所示。四位成员在 HW3 各阶段的逐项任务、工时、验证与人工改进记录详见\textbf{附录 A（横向附表）}及仓库 \texttt{HW3/docs/AI工具反思与使用记录.md}。
+
+\begin{table}[H]
+  \centering
+  \caption{HW3 阶段所用 AI 工具的分工、实测规模与主要表现}
+  \label{tab:ai-tools}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{3.2cm}L{2.8cm}L{4.8cm}Y@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{工具 / 模型} & \textbf{主要使用阶段} & \textbf{实际贡献} & \textbf{实测交互规模与观察} \\
+    \midrule
+    ChatGPT（GPT） & 12-21 方向重审 & 梳理中期使用门槛，提出转向对话分支主线并起草初版交接稿与演示草案。 & 网页端多轮讨论；适合早期发散梳理，但缺少本地代码视野，首版演示页退化为翻页稿。 \\
+    Antigravity（Gemini Neon High） & 12-22 至 12-26 架构、原型、重构、排错与 PoC & 迭代双离线原型、核查 DSH 源码、完成 45 个文件改造、多轮实机缺陷修复与验证脚本编写。 & 前 3 次设计会话 74 次调用（输入约 928K / 缓存 11.15M / 输出 403K Tokens）；核心重构会话 20 轮 209 步。 \\
+    DeepSeek-V4.1-Flash（DSH 本机模型） & 12-25 至 12-26 真实插件对话与工具联调 & 执行多轮探索、自动文档升版、标星、摘要更新与分叉提议，在真实交互中检验工具并发与缓存。 & 单分支最长实测 8 轮 39 步、累计 3M Tokens，尾部追加保持 95\% 缓存命中率。 \\
+    Gemini 3.8 Flash TTS（\texttt{Charon}） & 12-26 演示视频配音 & 按 10 幕定稿脚本文本批量生成普通话男声讲解旁白，配合脚本压制 1080P 成片。 & 10 段中文配音（人声 173.3 秒，成片 2 分 58.6 秒），跨段音色一致；需人工逐段试听校对断句。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{优势、局限与批判性评估}
+
+\begin{itemize}
+  \item \textbf{输出质量}：在类型安全、模块拆分、脚本编写和文档结构整理上完成度较高，45 个改造文件能够快速通过编译与基础测试；但产品概念是否精炼、交互是否顺手以及界面是否与宿主协调，无法靠模型自我评估，必须通过人工试玩、长文档测试与截图检查把关。
+  \item \textbf{可靠性}：当模型仅凭训练记忆推测宿主接口或依靠模拟对象编写单测时，可靠性明显偏低（实机阶段接连暴露 \texttt{facets} 缺参、Cordis 4.2 绑定、\texttt{inject} 对象语法与 \texttt{location.turn} 对象漂移等问题）；一旦约束模型先读取本机 DSH \texttt{app.asar} 源码再动代码，并在真实桌面环境复验，修复准确率大幅提升。
+  \item \textbf{实用性}：对于快速制作可交互原型、执行跨数十个文件的重构、排查源码契约差异与编写可复现验证脚本，AI 工具带来了显著的效率提升；但在决定“砍掉哪些多余功能”、划定验收边界、识别工程术语是否晦涩以及保证真实场景体验连贯上，仍必须由团队成员主导。
+\end{itemize}
+
+% ======================== 第 9 章：团队成员贡献 ========================
+\section{团队成员贡献（Team Member Contributions）}
+
+本阶段四位成员延续中期分工并结合真实插件改造与实机测试任务并行推进，具体贡献如表~\ref{tab:contrib} 所示。
+
+\begin{table}[H]
+  \centering
+  \caption{第 20 组成员在 HW3 阶段的主要分工与交付贡献}
+  \label{tab:contrib}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L{2.0cm}L{3.5cm}Y@{}}
+    \toprule
+    \rowcolor{brandLight}\textbf{成员} & \textbf{负责方向} & \textbf{具体工作内容与交付物} \\
+    \midrule
+    \textbf{桑治} & 总体架构收口、核心插件重构与演示视频 & 主导 HW2 到 HW3 的产品方向重审与双概念模型定稿，制作两份离线 HTML 交互原型，核查 DSH \texttt{0.3.0-rc.4} 接口并完成核心插件改造与真机联调，负责 1080P 实机演示视频分幕录屏、配音合成与报告统筹。 \\
+    \textbf{李柏言} & 多工作区状态隔离、热重载排错与课堂展示 & 实现按 \texttt{workspaceId} 独立持久化视图状态与顶栏新增工作区（支持 0 会话冷启动），负责答辩前实机全面排查与 Cordis 4 \texttt{inject} 回归、视口保持、删除二次确认等修复，制作期末展示 PPT 并担任课堂主讲。 \\
+    \textbf{赵晨瑞} & 引用协议、本地快照加固与技术 PoC 验证 & 设计并实现 \texttt{@} 跨分支短标记协议、原生胶囊渲染与后端 \texttt{pre-step} 静默去重注入，负责本地快照串行写盘、路径越界防护、Myers 行级 Diff、AI 命令白名单与 \texttt{read} 精简，编写并执行 \path{code/scripts/poc-eval.mjs} 验证脚本。 \\
+    \textbf{庞乐鸣} & 画布交互优化、端到端实机测试与风险整理 & 重构外层画布智能锚点、外凸弧线焦点高亮、一键整理布局与跨分支返回栈，主导独立干净工作区冷启动测试与长文档走查，修复改写分叉异常、子分支快照继承、无框编辑页、长文档 Diff 裁切与按钮原生胶囊，并整理系统未决风险与交互验收清单。 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ======================== 附录 A：成员 AI 使用详细记录表 ========================
+\begin{landscape}
+\appendix
+\section*{附录 A：团队成员 HW3 阶段 AI 工具使用详细记录}
+\addcontentsline{toc}{section}{附录 A：团队成员 HW3 阶段 AI 工具使用详细记录}
+
+{\footnotesize
+\renewcommand{\arraystretch}{1.22}
+
+\needspace{4.5cm}
+\subsection*{A.1 桑治}
+\begin{longtable}{@{}L{2.5cm}L{3.5cm}L{2.4cm}L{3.7cm}L{3.3cm}L{3.8cm}L{2.8cm}@{}}
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  12-21：产品方向重审与首版演示草案 & ChatGPT（GPT）分析中期使用门槛，提出转向对话分支主线，起草方向说明与单文件演示页 & 既有订阅；人工约 1.5--2 小时 & 帮助梳理主线方向；容易偏题至报告逐章溯源，首版演示退化为单向翻页且案例自指 & 人工通读文档并在浏览器打开网页检查交互流程 & 否决翻页式自指网页，保留对话分支主线，整理交接稿转入本地重写 & \texttt{.agent/archive/} 交接稿 \\
+  12-22：HW3 初始化、交互定稿与双原型 & Antigravity（Gemini Neon High）整理作业 3 要求与课件，迭代三栏多标签设计并生成两份离线 HTML 原型 & 36 次调用（输入 412K / 缓存 5.96M / 输出 249K）；人工约 2--3 小时 & 连续修改响应快；初稿保留“AI 结论卡片”中间实体，部分操作入口遗漏 & 浏览器逐项点击实测两份原型，配合脚本语法校验与截图核对 & 砍掉旧导航与“AI 结论卡片”，收敛为对话分支与文档；补齐详情入口、边缘轮次导航与标星联动 & \texttt{产品主线与期末范围.md}、两份离线 HTML 原型 \\
+  12-22--23：架构收口与 DSH 接口核查 & Antigravity（Gemini Neon High）审查设计缺口，直查本机 DSH \texttt{0.3.0-rc.4} 源码并确定本地快照与后续 Worktree 方案 & 38 次调用（输入 516K / 缓存 5.19M / 输出 154K）；人工约 1.5--2 小时 & 能对照宿主源码与构建输出核实接口；审查时提出范围外需求，部分按钮文案偏内部术语 & 核对 \texttt{dsh.cmd}、\texttt{npm run build} 与原型脚本校验，逐条审查同步规则 & 否决上下文审计模块，放弃原地消息树重试，明确快照存于 \texttt{.tracespace/} 不碰 Git 并改直白文案 & \texttt{产品主线与期末范围.md}、作业 3 双语 PDF \\
+  12-24--25：真实 DSH 插件核心重构与联调 & Antigravity（Gemini Neon High）完成 45 个文件改造；本机 DSH（DeepSeek-V4.1-Flash）用于实机模型联调 & 20 轮 209 步 + 本机实测消耗；人工约 2.5--3 小时 & 多模块重构效率高，查源码定位准；模拟测试未暴露 \texttt{facets}、Cordis 4.2、指针拦截与并发写冲突 & \texttt{npm run build} 与 17 项测试通过；DSH 实机测分叉、标星、改写、文件挂载、AI 工具与分屏 & 主导真机点测推动修复对话空白与 AI 并发写冲突；提出复用原生文件树、统一线性 SVG 与多开分屏 & \texttt{code/src/}、\texttt{code/tests/}、过程文档 \\
+  12-26：实机演示视频录制、配音与合成 & Antigravity 与 DeepSeek-V4.1-Flash 录制 9 幕操作；Gemini 3.8 TTS（\texttt{Charon}）配音；Python+FFmpeg 合成 & 额度 + AI Studio Free Tier；人工约 0.5--1 小时 & 分幕录屏与脚本合成支持单段重渲；\texttt{Charon} 音色稳定；初版出现标注延迟与片尾截断 & \texttt{ffprobe} 校验、12 帧抽帧核对框选、逐段试听 10 段配音并复看全片 & 精简业务载体突出核心机制，删去旁白中内部工程词，对比多版配音后选定 \texttt{Charon} 男声版 & \texttt{HW3/演示视频/output/}\allowbreak\texttt{TraceSpace\_HW3\_}\allowbreak\texttt{演示视频.mp4} \\
+\end{longtable}
+
+\needspace{4.5cm}
+\subsection*{A.2 李柏言}
+\begin{longtable}{@{}L{2.5cm}L{3.5cm}L{2.4cm}L{3.7cm}L{3.3cm}L{3.8cm}L{2.8cm}@{}}
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  12-25：多工作区视图隔离与新增工作区 & Antigravity（Gemini Neon High）核查 DSH 原生目录选择与 \texttt{workspaces.create} 接口，实现按工作区持久化视图状态与 0 会话引导 & Antigravity 额度；人工约 0.5 小时 & 能查清未文档化的原生目录选择接口并排查切工作区首帧竞态；界面引导需重载实测 & \texttt{npm run build} 通过；\texttt{workspace.test.mjs} 6/6 通过 & 确定按工作区独立记忆标签与分屏、新建工作区保持 0 会话空白态按需建主线 & \texttt{workspace-view-state.ts}、\texttt{App.tsx} 等 \\
+  12-25：实机全面排查与答辩前缺陷修复 & Antigravity（Gemini Neon High）配合源码审查修复“分支详情”文案、视口保持、标签自动滚动、删除二次确认及 \texttt{inject} 回归 & Antigravity 额度；人工约 1 小时 & 源码审查可成批定位盲点；修改 \texttt{inject} 误用对象语法致真机入口消失，模拟单测未拦住 & \texttt{npm run build} 与 21 项单测通过；DSH 停用/启用热重载截图复验 & 裁减冗余设置权限开关；将“内层”改为“分支详情”；热重载抓出 \texttt{inject} 回归并补数组断言 & \texttt{code/src/client/}、\texttt{plugin.test.mjs} \\
+  12-26--28：期末展示 PPT 制作与答辩准备 & 基于团队过程文档与实机视频梳理 10 分钟汇报结构、制作幻灯片并核对问答证据 & 人工约 2--3 小时 & 过程文档清晰便于提炼设计取舍；需人工严格控制口播与视频总时长 & 按 10 分钟口径完整计时并测试视频离线播放 & 精简功能罗列，突出中期到期末变更理由、PoC 结果与已知边界 & 期末展示 PPT 与讲稿 \\
+\end{longtable}
+
+\needspace{4.5cm}
+\subsection*{A.3 赵晨瑞}
+\begin{longtable}{@{}L{2.5cm}L{3.5cm}L{2.4cm}L{3.7cm}L{3.3cm}L{3.8cm}L{2.8cm}@{}}
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  12-25：\texttt{@} 引用胶囊化、后端静默注入与菜单精简 & Antigravity（Gemini Neon High）核查 DSH \texttt{ui-reference} 与 \texttt{input-trigger} 源码，落地短标记协议、原生胶囊渲染、\texttt{pre-step} 尾部去重注入与二级钻取 & Antigravity 额度；人工约 0.5--1 小时 & 准确复用宿主原生芯片与钻取机制，解决气泡刷屏；初版为求快直接塞 XML，经实机反馈才重构 & \texttt{npm run build} 与 13 项相关回归测试通过 & 确定前端短标记胶囊 + 后端静默展开分层设计，精简空查询下的单版文件条目 & \texttt{tracespace-ref.ts}、\texttt{user-text-ref.tsx}、\texttt{session-bridge.ts} \\
+  12-25：本地快照加固、Myers Diff 与工具白名单 & Antigravity（Gemini Neon High）审计宿主与领域层，修多 Step 丢 \texttt{@}、并发写盘丢文件、换 Myers Diff、加命令白名单与精简 \texttt{read} & Antigravity 额度；人工约 1 小时 & 能系统排查竞态、路径越界与大文件 Diff 退化；需人工界定命令白名单范围避免过度限制 & \texttt{npm run build} 与 21 项测试通过（含大文件 Diff、越界拦截与白名单用例） & 确定放行轻整理命令并禁止 AI 删除分支；精简 \texttt{read} 返回总览降低上下文开销 & \texttt{diff.ts}、\texttt{project-store.ts}、\texttt{workspace-tool.ts} \\
+  12-26：演示工作区与上下文压缩验证脚本 & Antigravity（Gemini Neon High）编写 \path{code/scripts/poc-eval.mjs}，核验演示工作区不变量、版本锁隔离与 \texttt{@}/read 体积缩减 & Antigravity 额度；人工约 0.5--1 小时 & 直接调用真实编译模块产出可复现数据，避免主观估算；需人工核对实验是否紧扣核心假设 & 运行 \texttt{poc-eval.mjs} 与 \texttt{npm test}（22/22），核对输出 JSON 数据 & 发现并如实记录 Windows Git CRLF 哈希误报与上下文压缩比例，剔除无关微基准 & \path{code/scripts/poc-eval.mjs}、\path{HW3/poc/poc_results.json} \\
+\end{longtable}
+
+\needspace{4.5cm}
+\subsection*{A.4 庞乐鸣}
+\begin{longtable}{@{}L{2.5cm}L{3.5cm}L{2.4cm}L{3.7cm}L{3.3cm}L{3.8cm}L{2.8cm}@{}}
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \rowcolor{brandLight}\textbf{日期与任务} & \textbf{工具及任务} & \textbf{成本与人工工时} & \textbf{优势与局限} & \textbf{验证} & \textbf{人工改进} & \textbf{相关材料} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  12-25：外层画布连线优化与跨分支快速返回 & Antigravity（Gemini Neon High）重构智能锚点、外凸弧线焦点高亮与一键整理布局；改仅实发消息记 \texttt{crossRefs} 并加顶栏返回栈 & Antigravity 额度；人工约 0.5--1 小时 & 几何锚点与图层调整快；初版未考虑自由拖动后双向引用遮挡与草稿残留，依赖实操暴露 & \texttt{npm run build} 与全部 19 项回归测试通过 & 结合多节点拖动截图提出外凸弧线避让、仅实发记引用及一键返回原分支需求 & \texttt{OuterBranchCanvas.tsx}、\texttt{domain.ts}、\texttt{App.tsx} \\
+  12-25：独立工作区冷启动端到端实机测试 & Antigravity（Gemini Neon High）在新建干净工作区冷启动走查，修复改写分叉 \texttt{[object Object]}、子分支丢快照、闪空、陈旧锁恢复与对比表挤压 & Antigravity 额度 + 本机实测消耗；人工约 1 小时 & 干净工作区冷启动能暴露老工作区掩盖的对象形态漂移；合成快捷键拉设置无效，改用公开面板跳转 & \texttt{npm run build} 与 22 项测试通过；DSH 热重载后逐项截图复验 & 坚持用独立工作区隔离实测；确定设置面板跟随宿主并保留一键跳转插件管理页 & \texttt{code/src/}、\texttt{domain.test.mjs}、过程文档 \\
+  12-25：长文档实机走查、无框编辑与按钮胶囊 & Antigravity（Gemini Neon High）用长 Markdown 复测全流程，修复 Diff 裁切、同步基准残留、置顶标签漏字；接入 \texttt{setDraft} 使按钮插原生胶囊 & Antigravity 额度 + 本机实测消耗；人工约 0.5--1 小时 & 长文档实测能迅速暴露 Flex 裁切与编辑框截断问题；直查宿主源码后跑通结构化草稿协议 & \texttt{npm run build} 与 22 项测试通过；DSH 热重载后实机复验无框编辑、Diff 与原生胶囊 & 提出编辑说明置顶单行排布、去掉编辑区外框，并将置顶标签改为外层独立固定槽 & \texttt{DocumentTabView.tsx}、\texttt{CompareTabView.tsx}、\texttt{styles.css} \\
+\end{longtable}
+}
+\end{landscape}
+
+\end{document}

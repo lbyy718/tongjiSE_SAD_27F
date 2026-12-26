@@ -1,0 +1,39 @@
+@startuml
+left to right direction
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 14
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam ArrowColor #0F766E
+skinparam ArrowThickness 1.6
+skinparam rectangleBorderColor #0F766E
+skinparam defaultFontColor #1E293B
+skinparam padding 8
+skinparam nodesep 20
+skinparam ranksep 65
+
+rectangle "【HW2 基线 · 入口与概念】\n以对象画布与方案为中心；维护对象、方案、\nRun、关系 4 类概念，手工标注用途与分类" as O1 #F8FAFC
+rectangle "【HW3 精炼 · 入口与概念】\n以多轮对话分支为主入口；精简为「对话分支\n+ 文档」2 类概念，系统自动记录读写演进链" as N1 #EEF7F6
+
+rectangle "【HW2 基线 · 界面与布局】\n4 栏布局，左侧 5 项固定导航（含 2 项占位）；\n无长对话跳轮与跨栏分屏对比" as O2 #F8FAFC
+rectangle "【HW3 精炼 · 界面与布局】\n3 栏 + 多标签工作台：复用原生文件树，固定\n探索画布，分支详情多开分屏，边缘标星导航" as N2 #EEF7F6
+
+rectangle "【HW2 基线 · 分支与引用】\n方案派生仅复制对象引用，未打通宿主会话；\n跨分支靠复制粘贴或长文本内联" as O3 #F8FAFC
+rectangle "【HW3 精炼 · 分支与引用】\n分支与 DSH Session 1:1 映射，统一 3 入口；\n跨分支 @ 短标记胶囊 + 后端静默去重注入" as N3 #EEF7F6
+
+rectangle "【HW2 基线 · 文件与宿主】\n计划直接用项目 Git 存快照并建独立副本；\n仅适配 DSH 0.2.2-rc.3" as O4 #F8FAFC
+rectangle "【HW3 精炼 · 文件与宿主】\n采用本地快照隔离（.tracespace/），不碰\n用户 Git、切旧分支不覆盘；适配 DSH 0.3.0-rc.4" as N4 #EEF7F6
+
+O1 --> N1 : 概念减法
+O2 --> N2 : 布局精简
+O3 --> N3 : 会话打通
+O4 --> N4 : 隔离解耦
+
+O1 -[hidden]right-> O2
+O2 -[hidden]right-> O3
+O3 -[hidden]right-> O4
+N1 -[hidden]right-> N2
+N2 -[hidden]right-> N3
+N3 -[hidden]right-> N4
+@enduml
