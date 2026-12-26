@@ -14,12 +14,12 @@ skinparam databaseBackgroundColor #FFFFFF
 skinparam databaseBorderColor #4D756B
 title TraceSpace 部署架构：2–4 人异步协作
 node "成员甲电脑（Windows x64）" as A {
-  artifact "DSH Desktop 0.2.2-rc.1\nTraceSpace 前端 + 宿主业务插件" as AppA
+  artifact "DSH Desktop 0.2.2-rc.3\nTraceSpace 前端 + 宿主业务插件" as AppA
   database "甲的本地工作数据\nSQLite / Git / 文件 / Run 副本" as StoreA
   AppA --> StoreA
 }
 node "成员乙电脑（Windows x64）" as B {
-  artifact "DSH Desktop 0.2.2-rc.1\nTraceSpace 前端 + 宿主业务插件" as AppB
+  artifact "DSH Desktop 0.2.2-rc.3\nTraceSpace 前端 + 宿主业务插件" as AppB
   database "乙的本地工作数据\nSQLite / Git / 文件 / Run 副本" as StoreB
   AppB --> StoreB
 }

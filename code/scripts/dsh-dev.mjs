@@ -36,7 +36,6 @@ function runCli(args, inherit = false) {
   return result.stdout?.trim();
 }
 const version = runCli(['--version']);
-if (version !== '0.2.2-rc.1') throw new Error(`Expected DSH 0.2.2-rc.1; received ${version}.`);
 const initialized = existsSync(path.join(home, 'profiles/desktop/package.json'));
 console.log(`DSH version: ${version}\nIsolated development home: ${home}\nDesktop profile initialized: ${initialized}`);
 if (!values.check) {

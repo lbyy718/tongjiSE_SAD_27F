@@ -7,3 +7,4 @@
 !/HW1/Idea/视频/TraceSpace_结尾优化版_v3.mp4
 # Local package store produced by DSH plugin development
 /.pnpm-store/
+.quarto/

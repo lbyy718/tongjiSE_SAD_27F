@@ -1,0 +1,19 @@
+title: 系统设计报告
+subtitle: Assignment 2 · Design
+running-title: 系统设计报告
+report-date: 2026 年 11 月 17 日
+assignment-label: SYSTEM ANALYSIS & DESIGN · ASSIGNMENT 2
+product-description: AI 任务可视化工作空间
+product-tagline: 固定输入 · 版本比较 · 人机协作 · 成果追溯
+body-font-size: 10.5pt
+body-leading: 0.9em
+body-spacing: 8pt
+lang: zh-CN
+toc: true
+toc-depth: 3
+format:
+  typst:
+    template: ../../HW1/排版/report.typ
+    keep-typ: false
+filters:
+  - ../排版/design.lua

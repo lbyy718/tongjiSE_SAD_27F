@@ -6,9 +6,9 @@
 - 通过宿主公开插件接口扩展功能，样式限定在插件页面内；保持 DSH 核心、安装目录和宿主界面原样。
 
 ## 开发依据
-- 开始任务先读本文件、`code/README.md` 及本次修改相关源码。
+- 开始任务先读本文件、`CONTRIBUTING.md`、`code/README.md` 及本次修改相关源码。分支、提交、审查和合并统一遵循 `CONTRIBUTING.md`。
 - 产品需求参考 `HW1/SRS/SRS.md`；插件可行性与边界参考 `HW2/设计依据/DSH模块化前端可行性核查.md`。
-- 插件目标固定为 DSH `0.2.2-rc.1`（提交 `c59d10aff167ad7eefead4b3a9082fb57c8fbfe8`）。升级前核对目标版本的接口、构建格式和生命周期。
+- 插件使用已安装 DSH 的公开接口，manifest 与启动器按当前安装直接加载。开发时记录实测宿主版本，核对接口、构建格式和生命周期；界面适配依据见 `code/docs/ui-adaptation.md`。
 - 实现路线变化时，同步记录与 SRS 的差异和设计理由。
 
 ## 插件与代码约定
@@ -28,14 +28,14 @@
 
 ## 修改与验证
 - 保留用户已有修改，按任务范围编辑；提交、清理与重构依用户授权，新增依赖与架构变更说明理由。
-- 付费模型调用和现有 DSH profile 变更事先说明影响并取得同意，日常开发使用隔离测试环境。
+- 付费模型调用和现有 DSH profile 变更事先说明影响并取得同意；界面联调可连接用户授权的日常 Desktop，按需使用隔离测试环境。
 - 在 `code/` 执行 `npm ci`、`npm run build`、`npm test`；交付前检查 `npm pack --dry-run`。
 - 代码交付检查类型、网页与插件构建及基础测试，并分别记录宿主加载、界面交互的结果和待验证项。
 - 改变目录、命令、兼容版本或实现边界时同步更新 `code/README.md`。
 
 ## 已有验收基线与桌面开发
-- 第一阶段记录 DSH 0.2.2-rc.1 静态页面、原生聊天页往返及插件启停，见 `code/docs/phase1-verification.md`。
-- 第二、三阶段记录原生对话嵌入、两个方案对应独立运行、草稿隔离和正常重启恢复，见 `code/docs/phase2-3-verification.md`；模型消息、工具执行与审批待验证。各机器首次开发按 `code/README.md` 初始化独立测试环境。
+- 第一阶段记录 DSH 0.2.2-rc.1 静态页面、原生聊天页往返及插件启停，见 `code/docs/archive/phase1-verification.md`。
+- 第二、三阶段记录原生对话嵌入、两个方案对应独立运行、草稿隔离和正常重启恢复，见 `code/docs/archive/phase2-3-verification.md`；模型消息、工具执行与审批待验证。各机器首次开发按 `code/README.md` 初始化独立测试环境。
 - 在 `code/` 运行 `npm.cmd run dsh:dev` 打开独立测试实例；`-- --check` 检查安装，首次欢迎流程完成后用 `-- --link` 链接插件，复用已安装的桌面版 CLI。
 - 测试使用 `code/.dsh-dev/` 中的独立 DSH 与 Electron 数据，日常账号保持原样。凭据、会话和原始日志只保留本地，排除 Git、打包和文档附件。
 - `desktop` profile 由 Electron 初始化，升级宿主时重新核查接口与启动流程。
