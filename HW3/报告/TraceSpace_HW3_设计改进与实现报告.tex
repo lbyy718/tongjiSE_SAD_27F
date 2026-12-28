@@ -163,8 +163,8 @@
     \textbf{\color{brandDark}课程名称} & 系统分析与设计（教学班 42036701，任课教师：刘岩） \\
     \textbf{\color{brandDark}项目小组} & 第 20 组（Course Project 20） \\
     \textbf{\color{brandDark}小组成员} & 桑治、李柏言、赵晨瑞、庞乐鸣 \\
-    \textbf{\color{brandDark}报告日期} & 2026 年 12 月 26 日 \\
-    \textbf{\color{brandDark}代码仓库} & \url{https://github.com/lbyy718/tongjiSE_SAD_27F}（分支 \texttt{main}，提交 \href{https://github.com/lbyy718/tongjiSE_SAD_27F/tree/06c53622c3d6ef2abcbf9c4cf8fea220898b7df0}{\texttt{06c5362}}） \\
+    \textbf{\color{brandDark}报告日期} & 2026 年 12 月 28 日 \\
+    \textbf{\color{brandDark}代码仓库} & \url{https://github.com/lbyy718/tongjiSE_SAD_27F}（稳定分支 \href{https://github.com/lbyy718/tongjiSE_SAD_27F/tree/main}{\texttt{main}}） \\
     \textbf{\color{brandDark}实机演示视频} & \texttt{HW3/演示视频/output/}\allowbreak\texttt{TraceSpace\_HW3\_演示视频.mp4}（1080P，2 分 58.6 秒） \\
     \textbf{\color{brandDark}宿主验证环境} & DeepSeek Harness Desktop \texttt{0.3.0-rc.4}（Windows x64）、Node.js \texttt{v22.20.0} \\
     \bottomrule[1pt]
@@ -357,7 +357,7 @@
 
 \begin{summarybox}[仓库与运行快速指引]
   \begin{itemize}
-    \item \textbf{GitHub 仓库}：\url{https://github.com/lbyy718/tongjiSE_SAD_27F}（稳定分支 \texttt{main}，提交 \href{https://github.com/lbyy718/tongjiSE_SAD_27F/tree/06c53622c3d6ef2abcbf9c4cf8fea220898b7df0}{\texttt{06c5362}}；插件源码位于 \texttt{code/}，离线 HTML 原型位于 \texttt{code/docs/tracespace-app-demo.html} 与 \texttt{code/docs/tracespace-scenario-demo.html}）。
+    \item \textbf{GitHub 仓库}：\url{https://github.com/lbyy718/tongjiSE_SAD_27F}（稳定分支 \href{https://github.com/lbyy718/tongjiSE_SAD_27F/tree/main}{\texttt{main}}；插件源码位于 \texttt{code/}，离线 HTML 原型位于 \texttt{code/docs/tracespace-app-demo.html} 与 \texttt{code/docs/tracespace-scenario-demo.html}）。
     \item \textbf{本地构建与自动化校验}（需 Node.js $\ge 22.12.0$）：
       \begin{verbatim}
 cd code && npm install
@@ -668,7 +668,7 @@ HW3 全阶段广泛使用了大语言模型与代码智能体（ChatGPT 与 Anti
   12-22：HW3 初始化、交互定稿与双原型 & Antigravity（Gemini Neon High）整理作业 3 要求与课件，迭代三栏多标签设计并生成两份离线 HTML 原型 & 36 次调用（输入 412K / 缓存 5.96M / 输出 249K）；人工约 2--3 小时 & 连续修改响应快；初稿保留“AI 结论卡片”中间实体，部分操作入口遗漏 & 浏览器逐项点击实测两份原型，配合脚本语法校验与截图核对 & 砍掉旧导航与“AI 结论卡片”，收敛为对话分支与文档；补齐详情入口、边缘轮次导航与标星联动 & \texttt{产品主线与期末范围.md}、两份离线 HTML 原型 \\
   12-22--23：架构收口与 DSH 接口核查 & Antigravity（Gemini Neon High）审查设计缺口，直查本机 DSH \texttt{0.3.0-rc.4} 源码并确定本地快照与后续 Worktree 方案 & 38 次调用（输入 516K / 缓存 5.19M / 输出 154K）；人工约 1.5--2 小时 & 能对照宿主源码与构建输出核实接口；审查时提出范围外需求，部分按钮文案偏内部术语 & 核对 \texttt{dsh.cmd}、\texttt{npm run build} 与原型脚本校验，逐条审查同步规则 & 否决上下文审计模块，放弃原地消息树重试，明确快照存于 \texttt{.tracespace/} 不碰 Git 并改直白文案 & \texttt{产品主线与期末范围.md}、作业 3 双语 PDF \\
   12-24--25：真实 DSH 插件核心重构与联调 & Antigravity（Gemini Neon High）完成 45 个文件改造；本机 DSH（DeepSeek-V4.1-Flash）用于实机模型联调 & 20 轮 209 步 + 本机实测消耗；人工约 2.5--3 小时 & 多模块重构效率高，查源码定位准；模拟测试未暴露 \texttt{facets}、Cordis 4.2、指针拦截与并发写冲突 & \texttt{npm run build} 与 17 项测试通过；DSH 实机测分叉、标星、改写、文件挂载、AI 工具与分屏 & 主导真机点测推动修复对话空白与 AI 并发写冲突；提出复用原生文件树、统一线性 SVG 与多开分屏 & \texttt{code/src/}、\texttt{code/tests/}、过程文档 \\
-  12-26：实机演示视频录制、配音与合成 & Antigravity 与 DeepSeek-V4.1-Flash 录制 9 幕操作；Gemini 3.8 TTS（\texttt{Charon}）配音；Python+FFmpeg 合成 & 额度 + AI Studio Free Tier；人工约 0.5--1 小时 & 分幕录屏与脚本合成支持单段重渲；\texttt{Charon} 音色稳定；初版出现标注延迟与片尾截断 & \texttt{ffprobe} 校验、12 帧抽帧核对框选、逐段试听 10 段配音并复看全片 & 精简业务载体突出核心机制，删去旁白中内部工程词，对比多版配音后选定 \texttt{Charon} 男声版 & \texttt{HW3/演示视频/output/}\allowbreak\texttt{TraceSpace\_HW3\_}\allowbreak\texttt{演示视频.mp4} \\
+  12-26：实机演示视频录制、配音与合成 & Antigravity 与 DeepSeek-V4.1-Flash 录制 9 幕操作；Gemini 3.8 TTS（\texttt{Charon}）配音；Python+FFmpeg 合成 & 额度 + AI Studio Free Tier；人工约 0.5--1 小时 & 分幕录屏与脚本合成支持单段重渲；\texttt{Charon} 音色稳定；初版出现标注延迟与片尾截断 & \texttt{ffprobe} 校验、12 帧抽帧核对框选、逐段试听 10 段配音并复看全片 & 精简业务载体突出核心机制，删去旁白中内部工程词，对比多版配音后选定 \texttt{Charon} 男声版 & \texttt{HW3/演示视频/output/}\allowbreak\texttt{TraceSpace\_HW3\_}\allowbreak\texttt{演示视频.mp4}
 \end{longtable}
 
 \needspace{4.5cm}
@@ -686,10 +686,10 @@ HW3 全阶段广泛使用了大语言模型与代码智能体（ChatGPT 与 Anti
   \endfoot
   12-25：多工作区视图隔离与新增工作区 & Antigravity（Gemini Neon High）核查 DSH 原生目录选择与 \texttt{workspaces.create} 接口，实现按工作区持久化视图状态与 0 会话引导 & Antigravity 额度；人工约 0.5 小时 & 能查清未文档化的原生目录选择接口并排查切工作区首帧竞态；界面引导需重载实测 & \texttt{npm run build} 通过；\texttt{workspace.test.mjs} 6/6 通过 & 确定按工作区独立记忆标签与分屏、新建工作区保持 0 会话空白态按需建主线 & \texttt{workspace-view-state.ts}、\texttt{App.tsx} 等 \\
   12-25：实机全面排查与答辩前缺陷修复 & Antigravity（Gemini Neon High）配合源码审查修复“分支详情”文案、视口保持、标签自动滚动、删除二次确认及 \texttt{inject} 回归 & Antigravity 额度；人工约 1 小时 & 源码审查可成批定位盲点；修改 \texttt{inject} 误用对象语法致真机入口消失，模拟单测未拦住 & \texttt{npm run build} 与 21 项单测通过；DSH 停用/启用热重载截图复验 & 裁减冗余设置权限开关；将“内层”改为“分支详情”；热重载抓出 \texttt{inject} 回归并补数组断言 & \texttt{code/src/client/}、\texttt{plugin.test.mjs} \\
-  12-26--28：期末展示 PPT 制作与答辩准备 & 基于团队过程文档与实机视频梳理 10 分钟汇报结构、制作幻灯片并核对问答证据 & 人工约 2--3 小时 & 过程文档清晰便于提炼设计取舍；需人工严格控制口播与视频总时长 & 按 10 分钟口径完整计时并测试视频离线播放 & 精简功能罗列，突出中期到期末变更理由、PoC 结果与已知边界 & 期末展示 PPT 与讲稿 \\
+  12-26--28：期末展示 PPT 制作与答辩准备 & 基于团队过程文档与实机视频梳理 10 分钟汇报结构、制作幻灯片并核对问答证据 & 人工约 2--3 小时 & 过程文档清晰便于提炼设计取舍；需人工严格控制口播与视频总时长 & 按 10 分钟口径完整计时并测试视频离线播放 & 精简功能罗列，突出中期到期末变更理由、PoC 结果与已知边界 & 期末展示 PPT 与讲稿
 \end{longtable}
 
-\needspace{4.5cm}
+\clearpage
 \subsection*{A.3 赵晨瑞}
 \begin{longtable}{@{}L{2.5cm}L{3.5cm}L{2.4cm}L{3.7cm}L{3.3cm}L{3.8cm}L{2.8cm}@{}}
   \toprule
@@ -704,10 +704,10 @@ HW3 全阶段广泛使用了大语言模型与代码智能体（ChatGPT 与 Anti
   \endfoot
   12-25：\texttt{@} 引用胶囊化、后端静默注入与菜单精简 & Antigravity（Gemini Neon High）核查 DSH \texttt{ui-reference} 与 \texttt{input-trigger} 源码，落地短标记协议、原生胶囊渲染、\texttt{pre-step} 尾部去重注入与二级钻取 & Antigravity 额度；人工约 0.5--1 小时 & 准确复用宿主原生芯片与钻取机制，解决气泡刷屏；初版为求快直接塞 XML，经实机反馈才重构 & \texttt{npm run build} 与 13 项相关回归测试通过 & 确定前端短标记胶囊 + 后端静默展开分层设计，精简空查询下的单版文件条目 & \texttt{tracespace-ref.ts}、\texttt{user-text-ref.tsx}、\texttt{session-bridge.ts} \\
   12-25：本地快照加固、Myers Diff 与工具白名单 & Antigravity（Gemini Neon High）审计宿主与领域层，修多 Step 丢 \texttt{@}、并发写盘丢文件、换 Myers Diff、加命令白名单与精简 \texttt{read} & Antigravity 额度；人工约 1 小时 & 能系统排查竞态、路径越界与大文件 Diff 退化；需人工界定命令白名单范围避免过度限制 & \texttt{npm run build} 与 21 项测试通过（含大文件 Diff、越界拦截与白名单用例） & 确定放行轻整理命令并禁止 AI 删除分支；精简 \texttt{read} 返回总览降低上下文开销 & \texttt{diff.ts}、\texttt{project-store.ts}、\texttt{workspace-tool.ts} \\
-  12-26：演示工作区与上下文压缩验证脚本 & Antigravity（Gemini Neon High）编写 \path{code/scripts/poc-eval.mjs}，核验演示工作区不变量、版本锁隔离与 \texttt{@}/read 体积缩减 & Antigravity 额度；人工约 0.5--1 小时 & 直接调用真实编译模块产出可复现数据，避免主观估算；需人工核对实验是否紧扣核心假设 & 运行 \texttt{poc-eval.mjs} 与 \texttt{npm test}（22/22），核对输出 JSON 数据 & 发现并如实记录 Windows Git CRLF 哈希误报与上下文压缩比例，剔除无关微基准 & \path{code/scripts/poc-eval.mjs}、\path{HW3/poc/poc_results.json} \\
+  12-26：演示工作区与上下文压缩验证脚本 & Antigravity（Gemini Neon High）编写 \path{code/scripts/poc-eval.mjs}，核验演示工作区不变量、版本锁隔离与 \texttt{@}/read 体积缩减 & Antigravity 额度；人工约 0.5--1 小时 & 直接调用真实编译模块产出可复现数据，避免主观估算；需人工核对实验是否紧扣核心假设 & 运行 \texttt{poc-eval.mjs} 与 \texttt{npm test}（22/22），核对输出 JSON 数据 & 发现并如实记录 Windows Git CRLF 哈希误报与上下文压缩比例，剔除无关微基准 & \path{code/scripts/poc-eval.mjs}、\path{HW3/poc/poc_results.json}
 \end{longtable}
 
-\needspace{4.5cm}
+\clearpage
 \subsection*{A.4 庞乐鸣}
 \begin{longtable}{@{}L{2.5cm}L{3.5cm}L{2.4cm}L{3.7cm}L{3.3cm}L{3.8cm}L{2.8cm}@{}}
   \toprule
@@ -722,7 +722,7 @@ HW3 全阶段广泛使用了大语言模型与代码智能体（ChatGPT 与 Anti
   \endfoot
   12-25：外层画布连线优化与跨分支快速返回 & Antigravity（Gemini Neon High）重构智能锚点、外凸弧线焦点高亮与一键整理布局；改仅实发消息记 \texttt{crossRefs} 并加顶栏返回栈 & Antigravity 额度；人工约 0.5--1 小时 & 几何锚点与图层调整快；初版未考虑自由拖动后双向引用遮挡与草稿残留，依赖实操暴露 & \texttt{npm run build} 与全部 19 项回归测试通过 & 结合多节点拖动截图提出外凸弧线避让、仅实发记引用及一键返回原分支需求 & \texttt{OuterBranchCanvas.tsx}、\texttt{domain.ts}、\texttt{App.tsx} \\
   12-25：独立工作区冷启动端到端实机测试 & Antigravity（Gemini Neon High）在新建干净工作区冷启动走查，修复改写分叉 \texttt{[object Object]}、子分支丢快照、闪空、陈旧锁恢复与对比表挤压 & Antigravity 额度 + 本机实测消耗；人工约 1 小时 & 干净工作区冷启动能暴露老工作区掩盖的对象形态漂移；合成快捷键拉设置无效，改用公开面板跳转 & \texttt{npm run build} 与 22 项测试通过；DSH 热重载后逐项截图复验 & 坚持用独立工作区隔离实测；确定设置面板跟随宿主并保留一键跳转插件管理页 & \texttt{code/src/}、\texttt{domain.test.mjs}、过程文档 \\
-  12-25：长文档实机走查、无框编辑与按钮胶囊 & Antigravity（Gemini Neon High）用长 Markdown 复测全流程，修复 Diff 裁切、同步基准残留、置顶标签漏字；接入 \texttt{setDraft} 使按钮插原生胶囊 & Antigravity 额度 + 本机实测消耗；人工约 0.5--1 小时 & 长文档实测能迅速暴露 Flex 裁切与编辑框截断问题；直查宿主源码后跑通结构化草稿协议 & \texttt{npm run build} 与 22 项测试通过；DSH 热重载后实机复验无框编辑、Diff 与原生胶囊 & 提出编辑说明置顶单行排布、去掉编辑区外框，并将置顶标签改为外层独立固定槽 & \texttt{DocumentTabView.tsx}、\texttt{CompareTabView.tsx}、\texttt{styles.css} \\
+  12-25：长文档实机走查、无框编辑与按钮胶囊 & Antigravity（Gemini Neon High）用长 Markdown 复测全流程，修复 Diff 裁切、同步基准残留、置顶标签漏字；接入 \texttt{setDraft} 使按钮插原生胶囊 & Antigravity 额度 + 本机实测消耗；人工约 0.5--1 小时 & 长文档实测能迅速暴露 Flex 裁切与编辑框截断问题；直查宿主源码后跑通结构化草稿协议 & \texttt{npm run build} 与 22 项测试通过；DSH 热重载后实机复验无框编辑、Diff 与原生胶囊 & 提出编辑说明置顶单行排布、去掉编辑区外框，并将置顶标签改为外层独立固定槽 & \texttt{DocumentTabView.tsx}、\texttt{CompareTabView.tsx}、\texttt{styles.css}
 \end{longtable}
 }
 \end{landscape}
